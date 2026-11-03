@@ -1,0 +1,74 @@
+package ru.sabadyr.weatherwear.data
+
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import ru.sabadyr.weatherwear.domain.City
+import ru.sabadyr.weatherwear.domain.Forecast
+import ru.sabadyr.weatherwear.domain.WeatherPoint
+
+class WeatherRepository(private val dao: AppDao) {
+    suspend fun cached(city: City): Forecast? = withContext(Dispatchers.IO) {
+        dao.cachedWeather(city.id)?.let { decode(it.payload, it.fetchedAt) }
+    }
+
+    suspend fun refresh(city: City): Forecast = withContext(Dispatchers.IO) {
+        val variables = "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation," +
+            "weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m"
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}" +
+            "&current=$variables&hourly=$variables,precipitation_probability" +
+            "&forecast_days=2&timezone=auto&timeformat=unixtime&wind_speed_unit=ms"
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 12000
+        connection.readTimeout = 12000
+        connection.setRequestProperty("Accept", "application/json")
+        val payload = try {
+            check(connection.responseCode == 200) { "Сервис погоды временно недоступен" }
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+        val fetchedAt = System.currentTimeMillis() / 1000
+        val forecast = decode(payload, fetchedAt)
+        dao.cacheWeather(WeatherCache(city.id, payload, fetchedAt))
+        forecast
+    }
+
+    private fun decode(payload: String, fetchedAt: Long): Forecast {
+        val json = JSONObject(payload)
+        val current = json.getJSONObject("current")
+        val hourly = json.getJSONObject("hourly")
+        fun currentNumber(key: String) = current.getDouble(key).also { require(it.isFinite()) }
+        fun hourlyNumber(key: String, index: Int) = hourly.getJSONArray(key).getDouble(index).also { require(it.isFinite()) }
+        val now = WeatherPoint(
+            time = current.getLong("time"),
+            temperature = currentNumber("temperature_2m"),
+            apparent = currentNumber("apparent_temperature"),
+            humidity = currentNumber("relative_humidity_2m").toInt(),
+            wind = currentNumber("wind_speed_10m"),
+            gusts = currentNumber("wind_gusts_10m"),
+            precipitation = currentNumber("precipitation"),
+            rainProbability = 0, // Probability comes from the overlapping hourly forecast.
+            cloudCover = currentNumber("cloud_cover").toInt(),
+            code = currentNumber("weather_code").toInt(),
+        )
+        val points = (0 until hourly.getJSONArray("time").length()).map { i ->
+            WeatherPoint(
+                time = hourly.getJSONArray("time").getLong(i),
+                temperature = hourlyNumber("temperature_2m", i),
+                apparent = hourlyNumber("apparent_temperature", i),
+                humidity = hourlyNumber("relative_humidity_2m", i).toInt(),
+                wind = hourlyNumber("wind_speed_10m", i),
+                gusts = hourlyNumber("wind_gusts_10m", i),
+                precipitation = hourlyNumber("precipitation", i),
+                rainProbability = hourlyNumber("precipitation_probability", i).toInt(),
+                cloudCover = hourlyNumber("cloud_cover", i).toInt(),
+                code = hourlyNumber("weather_code", i).toInt(),
+            )
+        }
+        require(points.isNotEmpty())
+        return Forecast(now, points, fetchedAt, json.getString("timezone"))
+    }
+}
