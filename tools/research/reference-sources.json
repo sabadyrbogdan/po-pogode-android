@@ -1,0 +1,87 @@
+{
+  "description": "Author reference implementations for research only; not Android dependencies. Download only with --fetch. Source bytes are verified before execution.",
+  "jos3": {
+    "version": "0.5.0",
+    "commit": "3c74ee2af2f79aa360093cc517e38bf465ec8c5b",
+    "repository": "https://github.com/TanabeLab/JOS-3",
+    "license": "MIT"
+  },
+  "pythermalcomfort": {
+    "version": "4.7.0",
+    "commit": "055ec10ddb6abc522e0e0a09b2945e9f0bd7cec3",
+    "repository": "https://github.com/pythermalcomfort/pythermalcomfort",
+    "license": "MIT"
+  },
+  "files": [
+    {
+      "path": "jos3/__init__.py",
+      "url": "https://raw.githubusercontent.com/TanabeLab/JOS-3/3c74ee2af2f79aa360093cc517e38bf465ec8c5b/src/jos3/__init__.py",
+      "sha256": "6f443b9ee3eafa5e0946cd24a596f6977ffddfe7ee7c6d05dc4d2e8fa411a9bc"
+    },
+    {
+      "path": "jos3/comfmod.py",
+      "url": "https://raw.githubusercontent.com/TanabeLab/JOS-3/3c74ee2af2f79aa360093cc517e38bf465ec8c5b/src/jos3/comfmod.py",
+      "sha256": "5e3fe4d5fe6237c8f60d1fb1943ad3a9b2042bf7baaa56b6d35bc3c4710cc786"
+    },
+    {
+      "path": "jos3/construction.py",
+      "url": "https://raw.githubusercontent.com/TanabeLab/JOS-3/3c74ee2af2f79aa360093cc517e38bf465ec8c5b/src/jos3/construction.py",
+      "sha256": "8cde48fd0ad5599a10adc664ddc95848b207e64ecc1b75cbbf7c3bf998f3c621"
+    },
+    {
+      "path": "jos3/jos3.py",
+      "url": "https://raw.githubusercontent.com/TanabeLab/JOS-3/3c74ee2af2f79aa360093cc517e38bf465ec8c5b/src/jos3/jos3.py",
+      "sha256": "da1c7f8014958612735ab598988b5118011324b711b1267a51ec89dbb6f538e3"
+    },
+    {
+      "path": "jos3/matrix.py",
+      "url": "https://raw.githubusercontent.com/TanabeLab/JOS-3/3c74ee2af2f79aa360093cc517e38bf465ec8c5b/src/jos3/matrix.py",
+      "sha256": "12fb52361d9db19feb460daca04dd095d1012b2da280182e5d9e59ea81409dc9"
+    },
+    {
+      "path": "jos3/params.py",
+      "url": "https://raw.githubusercontent.com/TanabeLab/JOS-3/3c74ee2af2f79aa360093cc517e38bf465ec8c5b/src/jos3/params.py",
+      "sha256": "daa8b1c5ec3e7dbcb2ed1b1f20f6302fe2c04f3461e0833c40214a4704bac8c9"
+    },
+    {
+      "path": "jos3/thermoregulation.py",
+      "url": "https://raw.githubusercontent.com/TanabeLab/JOS-3/3c74ee2af2f79aa360093cc517e38bf465ec8c5b/src/jos3/thermoregulation.py",
+      "sha256": "8672dcaea1d223938931503b12d5bae8d651c39801f9fe73a225149648a28e68"
+    },
+    {
+      "path": "two_nodes_gagge.py",
+      "url": "https://raw.githubusercontent.com/pythermalcomfort/pythermalcomfort/055ec10ddb6abc522e0e0a09b2945e9f0bd7cec3/pythermalcomfort/models/two_nodes_gagge.py",
+      "sha256": "2e7fb7f1ad24463d3c3fadf48df1fe0cabe0db57086b797c4c1b8840a8414b68"
+    },
+    {
+      "path": "solar_gain.py",
+      "url": "https://raw.githubusercontent.com/pythermalcomfort/pythermalcomfort/055ec10ddb6abc522e0e0a09b2945e9f0bd7cec3/pythermalcomfort/models/solar_gain.py",
+      "sha256": "7bc854f1410d0f5c70af8e124d105946301bba73d351f39456a33fecbe297006"
+    },
+    {
+      "path": "set_tmp.py",
+      "url": "https://raw.githubusercontent.com/pythermalcomfort/pythermalcomfort/055ec10ddb6abc522e0e0a09b2945e9f0bd7cec3/pythermalcomfort/models/set_tmp.py",
+      "sha256": "d2d5274e99d6d6f125cc2395aea2073f473e9bc3cd7021b2cb81d45ba0f16845"
+    },
+    {
+      "path": "phs.py",
+      "url": "https://raw.githubusercontent.com/pythermalcomfort/pythermalcomfort/055ec10ddb6abc522e0e0a09b2945e9f0bd7cec3/pythermalcomfort/models/phs.py",
+      "sha256": "4dd19757c4f71bdd283c1de91fca575253014e78a3ff082c87584b2acbd9c283"
+    },
+    {
+      "path": "utilities.py",
+      "url": "https://raw.githubusercontent.com/pythermalcomfort/pythermalcomfort/055ec10ddb6abc522e0e0a09b2945e9f0bd7cec3/pythermalcomfort/utilities.py",
+      "sha256": "c8aa432a19cc0a1b6eec9f4c0a536fe52189ba4896a47be0a788fa8fa241f282"
+    },
+    {
+      "path": "JOS3-LICENSE",
+      "url": "https://raw.githubusercontent.com/TanabeLab/JOS-3/3c74ee2af2f79aa360093cc517e38bf465ec8c5b/LICENSE",
+      "sha256": "b5f92defc83db96d078a39d2590d91984748d55178597da9a672169aae010de7"
+    },
+    {
+      "path": "PYTHERMALCOMFORT-LICENSE",
+      "url": "https://raw.githubusercontent.com/pythermalcomfort/pythermalcomfort/055ec10ddb6abc522e0e0a09b2945e9f0bd7cec3/LICENSE",
+      "sha256": "6e5fda37ef6f9b91b5227e5df241a1ddedd141d4daaa4c3e396703b4267237ad"
+    }
+  ]
+}

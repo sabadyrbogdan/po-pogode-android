@@ -73,7 +73,7 @@ class ClothingAdvisorTest {
     @Test fun `wind and rain protection apply to insulated outer layer together`() {
         val result = advisor.recommend(listOf(point(apparent = -5.0, wind = 8.0, precipitation = 1.0)), Outing())
         val outer = result.garments.single { it.category == "Внешний слой" }.description
-        assertTrue(outer.contains("Утеплённая"))
+        assertTrue(outer.contains("Утеплённая") || outer.contains("Зимняя парка"))
         assertTrue(outer.contains("продувания"))
         assertTrue(outer.contains("дождя"))
     }
@@ -88,11 +88,11 @@ class ClothingAdvisorTest {
         assertTrue(result.takeAlong.any { it.contains("остановок") })
     }
 
-    @Test fun `long stationary outing has more insulation than short one`() {
-        val short = advisor.recommend(listOf(point()), Outing(activity = Activity.REST, durationMinutes = 15))
-        val long = advisor.recommend(listOf(point()), Outing(activity = Activity.REST, durationMinutes = 120))
-        assertFalse(short.garments.any { it.category == "Внешний слой" })
-        assertTrue(long.garments.any { it.category == "Внешний слой" })
+    @Test fun `stationary demand has no invented duration multiplier in steady state model`() {
+        val short = advisor.recommend(listOf(point(apparent = 5.0)), Outing(activity = Activity.REST, durationMinutes = 15))
+        val long = advisor.recommend(listOf(point(apparent = 5.0)), Outing(activity = Activity.REST, durationMinutes = 120))
+        assertEquals(short.calculation!!.requiredClo, long.calculation!!.requiredClo)
+        assertEquals(short.garments, long.garments)
     }
 
     @Test fun `cannot recommend without forecast`() {

@@ -8,6 +8,7 @@ import org.json.JSONObject
 import ru.sabadyr.weatherwear.domain.City
 import ru.sabadyr.weatherwear.domain.Forecast
 import ru.sabadyr.weatherwear.domain.WeatherPoint
+import ru.sabadyr.weatherwear.domain.hourlyWeatherIntervals
 
 class WeatherRepository(private val dao: AppDao) {
     suspend fun cached(city: City): Forecast? = withContext(Dispatchers.IO) {
@@ -16,9 +17,9 @@ class WeatherRepository(private val dao: AppDao) {
 
     suspend fun refresh(city: City): Forecast = withContext(Dispatchers.IO) {
         val variables = "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation," +
-            "weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m"
+            "weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m,is_day"
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}" +
-            "&current=$variables&hourly=$variables,precipitation_probability" +
+            "&current=$variables&hourly=$variables,precipitation_probability,shortwave_radiation_instant" +
             "&forecast_days=2&timezone=auto&timeformat=unixtime&wind_speed_unit=ms"
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 12000
@@ -42,6 +43,10 @@ class WeatherRepository(private val dao: AppDao) {
         val hourly = json.getJSONObject("hourly")
         fun currentNumber(key: String) = current.getDouble(key).also { require(it.isFinite()) }
         fun hourlyNumber(key: String, index: Int) = hourly.getJSONArray(key).getDouble(index).also { require(it.isFinite()) }
+        // Optional fields keep weather cached by older versions readable; unknown is not zero.
+        fun solar(index: Int): Double? = hourly.optJSONArray("shortwave_radiation_instant")
+            ?.optDouble(index, Double.NaN)?.takeIf { it.isFinite() && it >= 0 }
+        fun daylight(value: Int): Boolean? = when (value) { 0 -> false; 1 -> true; else -> null }
         val now = WeatherPoint(
             time = current.getLong("time"),
             temperature = currentNumber("temperature_2m"),
@@ -53,8 +58,12 @@ class WeatherRepository(private val dao: AppDao) {
             rainProbability = 0, // Probability comes from the overlapping hourly forecast.
             cloudCover = currentNumber("cloud_cover").toInt(),
             code = currentNumber("weather_code").toInt(),
+            isDay = daylight(current.optInt("is_day", -1)),
         )
-        val points = (0 until hourly.getJSONArray("time").length()).map { i ->
+        // Temperature/wind describe the indicated instant; precipitation/probability describe
+        // the PRECEDING hour. Shift those two values to our [time, time + 1 h) intervals.
+        // Drop the final instant because its following precipitation interval is unknown.
+        val instants = (0 until hourly.getJSONArray("time").length()).map { i ->
             WeatherPoint(
                 time = hourly.getJSONArray("time").getLong(i),
                 temperature = hourlyNumber("temperature_2m", i),
@@ -66,8 +75,11 @@ class WeatherRepository(private val dao: AppDao) {
                 rainProbability = hourlyNumber("precipitation_probability", i).toInt(),
                 cloudCover = hourlyNumber("cloud_cover", i).toInt(),
                 code = hourlyNumber("weather_code", i).toInt(),
+                solarRadiation = solar(i),
+                isDay = daylight(hourly.optJSONArray("is_day")?.optInt(i, -1) ?: -1),
             )
         }
+        val points = hourlyWeatherIntervals(instants)
         require(points.isNotEmpty())
         return Forecast(now, points, fetchedAt, json.getString("timezone"))
     }

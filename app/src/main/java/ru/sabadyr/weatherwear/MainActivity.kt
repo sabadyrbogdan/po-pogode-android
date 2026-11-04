@@ -99,11 +99,15 @@ private fun OutingScreen(vm: WeatherViewModel) {
     var cityDialog by rememberSaveable { mutableStateOf(false) }
     val outing = vm.outing
     Text("Что надеть\nсегодня?", fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { cityDialog = true }, enabled = vm.ready) { Text("${vm.city.name} ▾") }
+        OutlinedButton(onClick = { cityDialog = true }, enabled = vm.ready, modifier = Modifier.weight(1f)) {
+            Text("${vm.city.name} ▾", maxLines = 2)
+        }
         TextButton(onClick = vm::refresh, enabled = vm.ready && !vm.loading) { Text("Обновить") }
     }
+    if (vm.city.locationDetail.isNotBlank()) Text(vm.city.locationDetail,
+        style = MaterialTheme.typography.bodySmall, color = Color(0xFF58685F))
     if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Forest)
     vm.message?.let { message ->
         Surface(color = Color(0xFFE7ECDD), shape = RoundedCornerShape(16.dp)) {
@@ -181,6 +185,9 @@ private fun OutingScreen(vm: WeatherViewModel) {
     SectionLabel("03", "Твой комплект")
     val result = vm.recommendation
     if (result != null) {
+        result.calculation?.let { calculation ->
+            Text(calculation.label, color = Forest, fontWeight = FontWeight.Medium)
+        }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             result.garments.forEach { garment ->
                 Surface(shape = RoundedCornerShape(18.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
@@ -198,38 +205,85 @@ private fun OutingScreen(vm: WeatherViewModel) {
         }
         Text("Почему такой выбор", fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
         result.reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
-        Button(onClick = vm::saveRecommendation, enabled = !vm.saving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Text(if (vm.saving) "Сохраняем…" else "Сохранить комплект")
+        result.calculation?.takeIf { it.details.isNotEmpty() }?.let { calculation ->
+            var showCalculation by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { showCalculation = !showCalculation }) {
+                Text(if (showCalculation) "Скрыть расчёт ▴" else "Как посчитано ▾")
+            }
+            if (showCalculation) calculation.details.forEach {
+                Text("• $it", style = MaterialTheme.typography.bodySmall, color = Color(0xFF58685F))
+            }
+        }
+        if (result.canSave) {
+            Button(onClick = vm::saveRecommendation, enabled = !vm.saving,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(if (vm.saving) "Сохраняем…" else "Сохранить комплект")
+            }
+        } else {
+            Text("Этот вариант не сохраняется как готовый комплект: смотри ограничения выше.",
+                style = MaterialTheme.typography.bodyMedium)
         }
     } else {
         Text("Для подбора нужен прогноз на выбранное время.")
     }
-    Text("Первая версия: правила подбора ещё проверяются. Персональная поправка по телосложению пока не применяется.",
+    Text("Подбор ещё проверяется на практике. Свойства типовых вещей оценочные, индивидуальный комфорт может отличаться.",
         style = MaterialTheme.typography.bodySmall, color = Color(0xFF58685F))
     val uriHandler = LocalUriHandler.current
     TextButton(onClick = { uriHandler.openUri("https://open-meteo.com/") }) { Text("Источник погоды: Open-Meteo ↗") }
 
-    if (cityDialog) AlertDialog(
-        onDismissRequest = { cityDialog = false },
+    if (cityDialog) CityDialog(vm) { vm.closeCitySearch(); cityDialog = false }
+}
+
+@Composable
+private fun CityDialog(vm: WeatherViewModel, close: () -> Unit) {
+    val recent by vm.recentCities.collectAsState()
+    AlertDialog(
+        onDismissRequest = close,
         title = { Text("Выбери город") },
         text = {
-            Column {
-                cities.forEach { city ->
-                    TextButton(onClick = { vm.selectCity(city); cityDialog = false }, modifier = Modifier.fillMaxWidth()) {
-                        Text(city.name)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = vm.searchQuery, onValueChange = vm::searchCities,
+                    label = { Text("Название города") }, placeholder = { Text("Минимум 3 буквы") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (recent.isNotEmpty()) {
+                        Text("Недавно выбранные", fontWeight = FontWeight.SemiBold)
+                        recent.forEach { CityRow(it) { vm.selectCity(it); close() } }
+                        HorizontalDivider()
+                    }
+                    if (vm.searchQuery.trim().length >= 3) {
+                        Text("Результаты поиска", fontWeight = FontWeight.SemiBold)
+                        if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        vm.searchMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        vm.searchResults.forEach { CityRow(it) { vm.selectCity(it); close() } }
+                    } else {
+                        Text("Готовые варианты", fontWeight = FontWeight.SemiBold)
+                        cities.filter { candidate -> recent.none { it.id == candidate.id } }
+                            .forEach { CityRow(it) { vm.selectCity(it); close() } }
+                        Text("Найти другой город можно по названию. Для поиска нужен интернет.",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Text("Поиск других городов добавим в следующей версии.", style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = { cityDialog = false }) { Text("Закрыть") } },
+        confirmButton = { TextButton(onClick = close) { Text("Закрыть") } },
     )
 }
 
 @Composable
+private fun CityRow(city: City, select: () -> Unit) {
+    TextButton(onClick = select, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(city.name)
+            if (city.locationDetail.isNotBlank()) Text(city.locationDetail, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
 private fun WeatherCard(vm: WeatherViewModel, points: List<WeatherPoint>) {
-    val zone = vm.forecast?.timezone ?: "Europe/Moscow"
+    val zone = vm.forecast?.timezone ?: vm.city.timezone
     val start = vm.now + vm.outing.startsInHours * 3600L
     val end = start + vm.outing.durationMinutes * 60L
     Surface(color = Forest, contentColor = Color.White, shape = RoundedCornerShape(28.dp)) {
@@ -311,8 +365,7 @@ private fun HistoryScreen(vm: WeatherViewModel) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(entry.city, fontWeight = FontWeight.Bold)
                 Text("${entry.activity} · ${entry.durationMinutes} мин")
-                val timezone = cities.firstOrNull { it.name == entry.city }?.timezone ?: ZoneId.systemDefault().id
-                Text("Выход: ${formatTime(entry.startsAt, timezone, "dd.MM HH:mm")} · время города",
+                Text("Выход: ${formatTime(entry.startsAt, entry.timezone, "dd.MM HH:mm")} · время города",
                     style = MaterialTheme.typography.bodySmall)
                 Text(if (expanded) "Свернуть ▴" else "Посмотреть комплект ▾", color = Forest)
                 if (expanded) Text(entry.description, style = MaterialTheme.typography.bodyMedium)
@@ -325,11 +378,19 @@ private fun HistoryScreen(vm: WeatherViewModel) {
 private fun AboutScreen() {
     Text("Погода → одежда", fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
     Text("Выбери время, длительность и активность — приложение предложит одежду по слоям и объяснит решение.")
-    Text("Версия 0.1.1", fontWeight = FontWeight.Bold)
-    Text("Реальный прогноз Open-Meteo, сохранение погоды, настроек и комплектов на устройстве. В истории отображаются последние 20 сохранений.")
+    Text("Версия 0.3.0", fontWeight = FontWeight.Bold)
+    Text("Реальный прогноз Open-Meteo, поиск городов, сохранение погоды, настроек и комплектов на устройстве. Недавно выбранные города появляются сверху списка. В истории отображаются последние 20 сохранений.")
     Text("В разработке", fontWeight = FontWeight.Bold)
-    Text("Поиск городов, необязательный выбор примерного процента жира по изображениям прямо при подборе, обратная связь о комфорте и более точная модель подбора. Отдельного профиля не будет.")
-    Text("Подбор пока использует предварительные правила. Облачность отдельно не переводится в градусы. Состав тела не меняет рекомендации, пока не обоснована соответствующая модель.")
+    Text("Обратная связь о комфорте и проверка оценок типовых комплектов. Идея выбора процента жира отложена. Отдельного профиля не будет.")
+    Text("Для холодных часов рассчитывается потребность в изоляции по уравнениям IREQ. Каталог содержит 48 типов вещей; свойства сочетаний оценочные. Для тёплой погоды действуют предварительные правила. На остановки предлагается отдельный запас одежды.")
+    Text("Расчёт выполняется для сухой одежды в тени. Намокание, нагрев на солнце, температуры тела и безопасное время пребывания не вычисляются. Осадки влияют на выбор защиты; облачность не переводится в градусы.")
+    val uriHandler = LocalUriHandler.current
+    TextButton(onClick = { uriHandler.openUri("https://doi.org/10.3390/ijerph22081188") }) {
+        Text("Источник уравнений расчёта ↗")
+    }
+    TextButton(onClick = { uriHandler.openUri("https://open-meteo.com/en/docs/geocoding-api") }) {
+        Text("Поиск городов: Open-Meteo / GeoNames ↗")
+    }
     Text("Автор: Сабадырь Богдан Павлович\nКТбо3-6 · ИКТИБ · Таганрог", style = MaterialTheme.typography.bodyMedium)
 }
 

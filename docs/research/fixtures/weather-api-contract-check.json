@@ -1,0 +1,80 @@
+{
+  "checked_on": "2026-11-04",
+  "type": "Live API contract check, not a saved forecast for production",
+  "forecast_request": "https://api.open-meteo.com/v1/forecast?latitude=47.24&longitude=38.90&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure,shortwave_radiation_instant,diffuse_radiation_instant,direct_normal_irradiance_instant,is_day,uv_index&forecast_days=2&timezone=auto&timeformat=unixtime&wind_speed_unit=ms",
+  "timezone": "Europe/Moscow",
+  "hours": 48,
+  "fields": {
+    "temperature_2m": {
+      "unit": "°C",
+      "minimum": 2.1,
+      "maximum": 12.6
+    },
+    "relative_humidity_2m": {
+      "unit": "%",
+      "minimum": 51,
+      "maximum": 92
+    },
+    "wind_speed_10m": {
+      "unit": "m/s",
+      "minimum": 2.02,
+      "maximum": 5.5
+    },
+    "wind_direction_10m": {
+      "unit": "°",
+      "minimum": 2,
+      "maximum": 360
+    },
+    "surface_pressure": {
+      "unit": "hPa",
+      "minimum": 1009.3,
+      "maximum": 1018.4
+    },
+    "shortwave_radiation_instant": {
+      "unit": "W/m²",
+      "minimum": 0.0,
+      "maximum": 340.1
+    },
+    "diffuse_radiation_instant": {
+      "unit": "W/m²",
+      "minimum": 0.0,
+      "maximum": 188.0
+    },
+    "direct_normal_irradiance_instant": {
+      "unit": "W/m²",
+      "minimum": 0.0,
+      "maximum": 545.3
+    },
+    "is_day": {
+      "unit": "",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "uv_index": {
+      "unit": "",
+      "minimum": 0.0,
+      "maximum": 2.65
+    }
+  },
+  "geocoding_request": "https://geocoding-api.open-meteo.com/v1/search?name=%D0%A2%D0%B0%D0%B3%D0%B0%D0%BD%D1%80%D0%BE%D0%B3&count=5&language=ru&format=json",
+  "geocoding_results": [
+    {
+      "id": 484907,
+      "name": "Таганрог",
+      "country_code": "RU",
+      "admin1": "Ростовская Область",
+      "latitude": 47.23627,
+      "longitude": 38.9053,
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 484904,
+      "name": "Таганрогский",
+      "country_code": "RU",
+      "admin1": "Ростовская Область",
+      "latitude": 46.66698,
+      "longitude": 40.6908,
+      "timezone": "Europe/Moscow"
+    }
+  ]
+}
