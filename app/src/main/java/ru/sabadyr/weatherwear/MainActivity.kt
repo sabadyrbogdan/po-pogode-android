@@ -1,5 +1,7 @@
 package ru.sabadyr.weatherwear
 
+import android.animation.ValueAnimator
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -28,6 +30,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.collect
 import ru.sabadyr.weatherwear.domain.*
 import ru.sabadyr.weatherwear.ui.ForecastCard
+import ru.sabadyr.weatherwear.ui.IceIntro
 import ru.sabadyr.weatherwear.ui.WeatherTheme
 import ru.sabadyr.weatherwear.ui.formatTime
 
@@ -35,12 +38,30 @@ private val StartOptions = listOf(0 to "Сейчас", 1 to "Через час",
 private val DurationOptions = listOf(15 to "15 мин", 30 to "30 мин", 60 to "1 час", 120 to "2 часа", 240 to "4 часа")
 
 class MainActivity : ComponentActivity() {
+    private companion object {
+        var introShown = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val playIntro = savedInstanceState == null && !introShown && ValueAnimator.areAnimatorsEnabled()
+        introShown = true
+        val splashDismissed = mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
+        if (playIntro && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { startingWindow ->
+                startingWindow.remove()
+                splashDismissed.value = true
+            }
+        }
         val transparentBars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = transparentBars, navigationBarStyle = transparentBars)
         setContent {
-            WeatherTheme { WeatherApp() }
+            WeatherTheme {
+                Box(Modifier.fillMaxSize()) {
+                    WeatherApp()
+                    if (playIntro) IceIntro(splashDismissed, Modifier.matchParentSize())
+                }
+            }
         }
     }
 }
