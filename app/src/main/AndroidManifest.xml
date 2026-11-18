@@ -6,6 +6,7 @@
         android:label="По погоде"
         android:supportsRtl="true"
         android:theme="@style/Theme.WeatherWear"
+        android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
