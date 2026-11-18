@@ -63,6 +63,9 @@ data class HistoryEntry(
     val weatherFetchedAt: Long,
     val description: String,
     @ColumnInfo(defaultValue = "'Europe/Moscow'") val timezone: String = "Europe/Moscow",
+    val startsInHours: Int? = null,
+    val intensity: String? = null,
+    val longStops: Boolean? = null,
 )
 
 @Dao
@@ -109,7 +112,7 @@ interface AppDao {
     fun history(): Flow<List<HistoryEntry>>
 }
 
-@Database(entities = [WeatherCache::class, OutingPreferences::class, HistoryEntry::class, RecentCity::class], version = 2, exportSchema = true)
+@Database(entities = [WeatherCache::class, OutingPreferences::class, HistoryEntry::class, RecentCity::class], version = 3, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -133,6 +136,15 @@ abstract class AppDatabase : RoomDatabase() {
                         FROM outing_preferences WHERE id = 1 AND cityId = ?""",
                         arrayOf<Any>(city.id, city.name, city.latitude, city.longitude, city.timezone, city.id))
                 }
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Старые записи не содержат этих параметров. Оставляем их неизвестными.
+                db.execSQL("ALTER TABLE recommendation_history ADD COLUMN startsInHours INTEGER")
+                db.execSQL("ALTER TABLE recommendation_history ADD COLUMN intensity TEXT")
+                db.execSQL("ALTER TABLE recommendation_history ADD COLUMN longStops INTEGER")
             }
         }
     }

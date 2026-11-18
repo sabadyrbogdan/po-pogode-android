@@ -2,6 +2,7 @@ package ru.sabadyr.weatherwear.data
 
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -81,6 +82,7 @@ class WeatherRepository(private val dao: AppDao) {
         }
         val points = hourlyWeatherIntervals(instants)
         require(points.isNotEmpty())
-        return Forecast(now, points, fetchedAt, json.getString("timezone"))
+        val timezone = ZoneId.of(json.getString("timezone")).id
+        return Forecast(now, points, fetchedAt, timezone)
     }
 }
