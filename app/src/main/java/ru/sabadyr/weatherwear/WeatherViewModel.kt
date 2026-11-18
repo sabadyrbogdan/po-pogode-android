@@ -31,7 +31,7 @@ import ru.sabadyr.weatherwear.domain.*
 
 class WeatherViewModel(application: Application) : AndroidViewModel(application) {
     private val db = Room.databaseBuilder(application, AppDatabase::class.java, "weather-wear.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2).build()
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3).build()
     private val dao = db.dao()
     private val repository = WeatherRepository(dao)
     private val citySearch = CitySearchRepository()
@@ -55,7 +55,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         private set
     var saving by mutableStateOf(false)
         private set
-    var message by mutableStateOf<String?>(null)
+    var usingSavedForecast by mutableStateOf(false)
+        private set
+    var weatherRefreshFailed by mutableStateOf(false)
         private set
     var now by mutableStateOf(Instant.now().epochSecond)
         private set
@@ -111,7 +113,10 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         if (!ready || !value.isValid()) return
         val changed = value != city
         city = value
-        if (changed) forecast = null
+        if (changed) {
+            forecast = null
+            usingSavedForecast = false
+        }
         persist(rememberCity = true)
         if (changed) refresh()
     }
@@ -185,7 +190,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                message = "Не удалось сохранить настройки выхода."
+                noticeChannel.trySend("Не удалось сохранить настройки выхода.")
             }
         }
     }
@@ -195,22 +200,24 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         val requestedCity = city
         loadingJob = viewModelScope.launch {
             loading = true
-            message = null
+            weatherRefreshFailed = false
             now = Instant.now().epochSecond
             try {
                 if (forecast == null) {
                     try {
                         forecast = repository.cached(requestedCity)
+                        usingSavedForecast = forecast != null
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         // A damaged or old cache must not prevent loading a new forecast.
                     }
                 }
                 forecast = repository.refresh(requestedCity)
+                usingSavedForecast = false
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                message = if (forecast != null) "Обновить не получилось. Показан сохранённый прогноз."
-                    else "Не удалось загрузить погоду. Проверь подключение и нажми «Обновить»."
+                usingSavedForecast = forecast != null
+                weatherRefreshFailed = true
             } finally {
                 if (isActive && city == requestedCity) loading = false
             }
@@ -222,15 +229,19 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         val result = recommendation ?: return
         if (!result.canSave) return
         val weather = forecast ?: return
+        val selectedOuting = outing
         val savedAt = Instant.now().epochSecond
         val entry = HistoryEntry(
             createdAt = savedAt,
             city = city.displayName,
-            activity = outing.activity.label,
-            startsAt = now + outing.startsInHours * 3600L,
-            durationMinutes = outing.durationMinutes,
+            activity = selectedOuting.activity.label,
+            startsAt = now + selectedOuting.startsInHours * 3600L,
+            durationMinutes = selectedOuting.durationMinutes,
             weatherFetchedAt = weather.fetchedAt,
             timezone = weather.timezone,
+            startsInHours = selectedOuting.startsInHours,
+            intensity = selectedOuting.intensity.name.takeIf { selectedOuting.activity.adjustable },
+            longStops = selectedOuting.longStops,
             // Snapshot the explanation and model version; old history never gets recalculated.
             description = (listOf("Подбор: ${result.calculation?.label ?: "Предварительные правила"}",
                 "Версия расчёта: ${result.algorithmVersion}") +
