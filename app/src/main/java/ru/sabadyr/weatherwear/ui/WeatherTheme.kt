@@ -5,6 +5,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontFamily
 
 private val WeatherColors = darkColorScheme(
@@ -35,7 +36,39 @@ private val WeatherTypography = BaseTypography.copy(
     headlineSmall = BaseTypography.headlineSmall.copy(fontFamily = FontFamily.Serif),
 )
 
+internal fun sceneAccent(scene: WeatherScene?): Color? = when (scene?.condition) {
+    SkyCondition.SNOW -> Color(0xFFBBDBEB)
+    SkyCondition.RAIN -> Color(0xFF9BDDDC)
+    SkyCondition.THUNDER -> Color(0xFFC9BAE6)
+    SkyCondition.FOG, SkyCondition.CLOUDS -> Color(0xFFCED9D7)
+    SkyCondition.WIND -> Color(0xFFB7DCCF)
+    SkyCondition.CLEAR -> when (scene.light) {
+        SceneLight.DAY -> WeatherColors.primary
+        SceneLight.TWILIGHT -> Color(0xFFEAB294)
+        else -> Color(0xFFC0CFEF)
+    }
+    else -> null
+}
+
 @Composable
-internal fun WeatherTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = WeatherColors, typography = WeatherTypography, content = content)
+internal fun WeatherTheme(scene: WeatherScene?, style: WeatherStyle, content: @Composable () -> Unit) {
+    val accent = sceneAccent(scene)
+    val deep = style == WeatherStyle.ATMOSPHERIC
+    val scheme = if (accent == null) WeatherColors else WeatherColors.copy(
+        primary = accent, onPrimary = Color(0xFF151C24),
+        secondary = accent,
+        secondaryContainer = lerp(Color(0xFF15202A), accent, .15f),
+        onSecondaryContainer = accent,
+        background = lerp(Color(0xFF0B101B), accent, .035f),
+        surface = lerp(Color(0xFF101820), accent, if (deep) .105f else .055f),
+        surfaceVariant = lerp(Color(0xFF15202A), accent, .10f),
+        surfaceContainerLow = lerp(Color(0xFF101820), accent, .07f),
+        surfaceContainer = lerp(Color(0xFF101820), accent, .11f),
+        surfaceContainerHigh = lerp(Color(0xFF101820), accent, .15f),
+        surfaceContainerHighest = lerp(Color(0xFF101820), accent, .20f),
+        onSurfaceVariant = Color(0xFFDFE5E9),
+        outlineVariant = lerp(Color(0xFF1B252B), accent, .22f),
+    )
+    val typography = if (style == WeatherStyle.ILLUSTRATED) BaseTypography else WeatherTypography
+    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
 }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ru.sabadyr.weatherwear.data.AppDatabase
 import ru.sabadyr.weatherwear.data.HistoryEntry
+import ru.sabadyr.weatherwear.data.HistorySnapshot
 import ru.sabadyr.weatherwear.data.OutingPreferences
 import ru.sabadyr.weatherwear.data.WeatherRepository
 import ru.sabadyr.weatherwear.data.CitySearchRepository
@@ -31,7 +32,7 @@ import ru.sabadyr.weatherwear.domain.*
 
 class WeatherViewModel(application: Application) : AndroidViewModel(application) {
     private val db = Room.databaseBuilder(application, AppDatabase::class.java, "weather-wear.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3).build()
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4).build()
     private val dao = db.dao()
     private val repository = WeatherRepository(dao)
     private val citySearch = CitySearchRepository()
@@ -89,8 +90,8 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     outing = Outing(
                         activity = Activity.entries.firstOrNull { it.name == saved.activity } ?: Activity.WALK,
                         intensity = Intensity.entries.firstOrNull { it.name == saved.intensity } ?: Intensity.MODERATE,
-                        startsInHours = saved.startsInHours.takeIf { it in listOf(0, 1, 3) } ?: 0,
-                        durationMinutes = saved.durationMinutes.takeIf { it in listOf(15, 30, 60, 120, 240) } ?: 60,
+                        startsInMinutes = saved.startsInMinutes.coerceIn(Outing.startRange),
+                        durationMinutes = saved.durationMinutes.coerceIn(Outing.durationRange),
                         longStops = saved.longStops,
                     )
                 }
@@ -160,14 +161,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateOuting(value: Outing) {
-        if (!ready) return
+        if (!ready || outing == value) return
         outing = value
-        persist()
-    }
-
-    fun resetOuting() {
-        if (!ready) return
-        outing = Outing()
+        now = Instant.now().epochSecond
         persist()
     }
 
@@ -181,7 +177,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                         cityId = selectedCity.id,
                         activity = selectedOuting.activity.name,
                         intensity = selectedOuting.intensity.name,
-                        startsInHours = selectedOuting.startsInHours,
+                        startsInMinutes = selectedOuting.startsInMinutes,
                         durationMinutes = selectedOuting.durationMinutes,
                         longStops = selectedOuting.longStops,
                     )
@@ -235,19 +231,15 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             createdAt = savedAt,
             city = city.displayName,
             activity = selectedOuting.activity.label,
-            startsAt = now + selectedOuting.startsInHours * 3600L,
+            startsAt = selectedOuting.startsAt(now),
             durationMinutes = selectedOuting.durationMinutes,
             weatherFetchedAt = weather.fetchedAt,
             timezone = weather.timezone,
-            startsInHours = selectedOuting.startsInHours,
+            startsInMinutes = selectedOuting.startsInMinutes,
             intensity = selectedOuting.intensity.name.takeIf { selectedOuting.activity.adjustable },
             longStops = selectedOuting.longStops,
             // Snapshot the explanation and model version; old history never gets recalculated.
-            description = (listOf("Подбор: ${result.calculation?.label ?: "Предварительные правила"}",
-                "Версия расчёта: ${result.algorithmVersion}") +
-                result.garments.map { "${it.category}: ${it.description}" } +
-                result.takeAlong.map { "С собой: $it" } + result.reasons +
-                result.calculation?.details.orEmpty()).joinToString("\n"),
+            description = HistorySnapshot.encode(result),
         )
         saving = true
         viewModelScope.launch {

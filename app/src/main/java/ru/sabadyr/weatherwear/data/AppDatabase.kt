@@ -47,7 +47,7 @@ data class OutingPreferences(
     val cityId: String,
     val activity: String,
     val intensity: String,
-    val startsInHours: Int,
+    val startsInMinutes: Int,
     val durationMinutes: Int,
     val longStops: Boolean,
 )
@@ -63,7 +63,7 @@ data class HistoryEntry(
     val weatherFetchedAt: Long,
     val description: String,
     @ColumnInfo(defaultValue = "'Europe/Moscow'") val timezone: String = "Europe/Moscow",
-    val startsInHours: Int? = null,
+    val startsInMinutes: Int? = null,
     val intensity: String? = null,
     val longStops: Boolean? = null,
 )
@@ -112,7 +112,7 @@ interface AppDao {
     fun history(): Flow<List<HistoryEntry>>
 }
 
-@Database(entities = [WeatherCache::class, OutingPreferences::class, HistoryEntry::class, RecentCity::class], version = 3, exportSchema = true)
+@Database(entities = [WeatherCache::class, OutingPreferences::class, HistoryEntry::class, RecentCity::class], version = 4, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -145,6 +145,32 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE recommendation_history ADD COLUMN startsInHours INTEGER")
                 db.execSQL("ALTER TABLE recommendation_history ADD COLUMN intensity TEXT")
                 db.execSQL("ALTER TABLE recommendation_history ADD COLUMN longStops INTEGER")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE outing_preferences_v4 (
+                    id INTEGER NOT NULL PRIMARY KEY, cityId TEXT NOT NULL, activity TEXT NOT NULL,
+                    intensity TEXT NOT NULL, startsInMinutes INTEGER NOT NULL,
+                    durationMinutes INTEGER NOT NULL, longStops INTEGER NOT NULL)""")
+                db.execSQL("""INSERT INTO outing_preferences_v4
+                    SELECT id, cityId, CASE WHEN activity = 'GARDEN' THEN 'OUTDOOR_WORK' ELSE activity END,
+                    intensity, startsInHours * 60, durationMinutes, longStops FROM outing_preferences""")
+                db.execSQL("DROP TABLE outing_preferences")
+                db.execSQL("ALTER TABLE outing_preferences_v4 RENAME TO outing_preferences")
+
+                db.execSQL("""CREATE TABLE recommendation_history_v4 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, createdAt INTEGER NOT NULL,
+                    city TEXT NOT NULL, activity TEXT NOT NULL, startsAt INTEGER NOT NULL,
+                    durationMinutes INTEGER NOT NULL, weatherFetchedAt INTEGER NOT NULL,
+                    description TEXT NOT NULL, timezone TEXT NOT NULL DEFAULT 'Europe/Moscow',
+                    startsInMinutes INTEGER, intensity TEXT, longStops INTEGER)""")
+                db.execSQL("""INSERT INTO recommendation_history_v4
+                    SELECT id, createdAt, city, activity, startsAt, durationMinutes, weatherFetchedAt,
+                    description, timezone, startsInHours * 60, intensity, longStops FROM recommendation_history""")
+                db.execSQL("DROP TABLE recommendation_history")
+                db.execSQL("ALTER TABLE recommendation_history_v4 RENAME TO recommendation_history")
             }
         }
     }

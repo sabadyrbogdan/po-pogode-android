@@ -12,13 +12,13 @@ class ClothingAdvisorTest {
 
     @Test fun `partial hour at departure is included and ending hour is excluded`() {
         val forecast = Forecast(point(900), listOf(point(0), point(3600), point(7200)), 900, "UTC")
-        val selected = weatherForOuting(forecast, Outing(startsInHours = 1, durationMinutes = 15), 1800)
+        val selected = weatherForOuting(forecast, Outing(startsInMinutes = 60, durationMinutes = 15), 1800)
         assertEquals(listOf(3600L), selected.map { it.time })
     }
 
     @Test fun `future outing does not use current weather`() {
         val forecast = Forecast(point(900, apparent = -20.0), listOf(point(0), point(3600)), 900, "UTC")
-        assertFalse(weatherForOuting(forecast, Outing(startsInHours = 1), 900).any { it.time == 900L })
+        assertFalse(weatherForOuting(forecast, Outing(startsInMinutes = 60), 900).any { it.time == 900L })
     }
 
     @Test fun `current point at exact hour preserves hourly rain probability`() {
@@ -52,7 +52,7 @@ class ClothingAdvisorTest {
 
     @Test fun `unordered forecast points are sorted before selecting an outing`() {
         val forecast = Forecast(point(0), listOf(point(7200), point(0), point(3600)), 0, "UTC")
-        val selected = weatherForOuting(forecast, Outing(startsInHours = 1, durationMinutes = 120), 0)
+        val selected = weatherForOuting(forecast, Outing(startsInMinutes = 60, durationMinutes = 120), 0)
         assertEquals(listOf(3600L, 7200L), selected.map { it.time })
     }
 
@@ -66,7 +66,7 @@ class ClothingAdvisorTest {
 
     @Test fun `duplicate hours do not create duplicate recommendations`() {
         val forecast = Forecast(point(0), listOf(point(3600), point(3600)), 0, "UTC")
-        val selected = weatherForOuting(forecast, Outing(startsInHours = 1), 0)
+        val selected = weatherForOuting(forecast, Outing(startsInMinutes = 60), 0)
         assertEquals(1, selected.size)
     }
 
@@ -74,7 +74,7 @@ class ClothingAdvisorTest {
         val result = advisor.recommend(listOf(point(apparent = -5.0, wind = 8.0, precipitation = 1.0)), Outing())
         val outer = result.garments.single { it.category == "Внешний слой" }.description
         assertTrue(outer.contains("Утеплённая") || outer.contains("Зимняя парка"))
-        assertTrue(outer.contains("продувания"))
+        assertTrue(outer.contains("ветра"))
         assertTrue(outer.contains("дождя"))
     }
 

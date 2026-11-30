@@ -37,13 +37,16 @@ fun canonicalCity(city: City): City {
 }
 
 enum class Activity(val label: String, val detail: String, val adjustable: Boolean = false) {
-    REST("Сижу или стою", "Остановка, скамейка, отдых"),
-    WALK("Спокойно гуляю", "Неспешная прогулка"),
-    BRISK_WALK("Быстро иду", "На учёбу или на работу"),
-    GARDEN("Работаю в огороде", "От ухода за растениями до перекопки", true),
-    RUN("Бегаю", "Пробежка на улице", true),
-    WORKOUT("Тренируюсь", "Упражнения на свежем воздухе", true),
-    BIKE("Еду на велосипеде", "Поездка на улице", true),
+    REST("Стою или сижу", "Ожидание или отдых"),
+    WALK("Гуляю медленно", "Неспешная прогулка"),
+    BRISK_WALK("Иду быстро", "В дороге или когда спешу"),
+    OUTDOOR_WORK("Работаю на улице", "Продолжительная работа в ровном темпе", true),
+    RUN("Бег", "Пробежка на улице", true),
+    WORKOUT("Упражнения на месте", "Разминка или тренировка на площадке", true),
+    BIKE("Велосипед", "Поездка на улице", true),
+    ;
+
+    val isTraining get() = this == RUN || this == WORKOUT || this == BIKE
 }
 
 enum class Intensity(val label: String) { LIGHT("Лёгкая"), MODERATE("Умеренная"), HIGH("Высокая") }
@@ -51,10 +54,18 @@ enum class Intensity(val label: String) { LIGHT("Лёгкая"), MODERATE("Ум�
 data class Outing(
     val activity: Activity = Activity.WALK,
     val intensity: Intensity = Intensity.MODERATE,
-    val startsInHours: Int = 0,
+    val startsInMinutes: Int = 0,
     val durationMinutes: Int = 60,
     val longStops: Boolean = false,
-)
+) {
+    fun startsAt(now: Long): Long = now + startsInMinutes * 60L
+    val suggestBreak get() = durationMinutes > 4 * 60
+
+    companion object {
+        val startRange = 0..(24 * 60)
+        val durationRange = 5..(12 * 60)
+    }
+}
 
 data class WeatherPoint(
     val time: Long,
@@ -76,12 +87,30 @@ data class Forecast(
     val hourly: List<WeatherPoint>,
     val fetchedAt: Long,
     val timezone: String,
+    val daylight: List<DaylightWindow> = emptyList(),
 )
 
-data class Garment(val category: String, val description: String)
+data class DaylightWindow(val sunrise: Long, val sunset: Long)
+
+data class Garment(
+    val category: String,
+    val description: String,
+    val itemIds: List<String> = emptyList(),
+    val alternatives: Map<String, List<String>> = emptyMap(),
+)
+
+data class PackingAdvice(val label: String, val items: List<ClothingItem>) {
+    val description get() = "$label: ${items.joinToString(", ") { it.name.replaceFirstChar { char -> char.lowercaseChar() } }}"
+}
+
+data class ExplanationSection(
+    val title: String,
+    val paragraphs: List<String>,
+    val formulas: List<String> = emptyList(),
+)
+
 data class CalculationDetails(
-    val label: String,
-    val details: List<String>,
+    val sections: List<ExplanationSection>,
     val ensembleId: String? = null,
     val requiredClo: Double? = null,
     val effectiveClo: Double? = null,
@@ -90,12 +119,15 @@ data class CalculationDetails(
 
 data class Recommendation(
     val garments: List<Garment>,
-    val reasons: List<String>,
-    val takeAlong: List<String>,
+    val explanation: List<ExplanationSection>,
+    val packing: List<PackingAdvice>,
     val calculation: CalculationDetails? = null,
     val canSave: Boolean = true,
-    val algorithmVersion: String = "rules-0.1",
-)
+    val breakAdvice: String? = null,
+) {
+    val reasons get() = explanation.flatMap { it.paragraphs }
+    val takeAlong get() = packing.map { it.description }
+}
 
 /** Map API instants and backward-looking rain data to forward one-hour intervals.
  * A missing/end interval is unknown, never a fabricated dry hour.
@@ -106,8 +138,8 @@ fun hourlyWeatherIntervals(instants: List<WeatherPoint>): List<WeatherPoint> = i
 
 /** Require hourly coverage of the entire outing, not just its final hour. */
 fun weatherForOuting(forecast: Forecast, outing: Outing, now: Long): List<WeatherPoint> {
-    require(outing.startsInHours >= 0 && outing.durationMinutes > 0)
-    val start = now + outing.startsInHours * 3600L
+    require(outing.startsInMinutes >= 0 && outing.durationMinutes > 0)
+    val start = outing.startsAt(now)
     val end = start + outing.durationMinutes * 60L
     val points = forecast.hourly.filter { it.time < end && it.time + 3600 > start }
         .distinctBy { it.time }.sortedBy { it.time }
@@ -118,7 +150,7 @@ fun weatherForOuting(forecast: Forecast, outing: Outing, now: Long): List<Weathe
     }
     if (coveredUntil < end) return emptyList()
 
-    val currentRelevant = outing.startsInHours == 0 &&
+    val currentRelevant = outing.startsInMinutes == 0 &&
         forecast.current.time <= now && now - forecast.current.time < 3600
     val firstHour = points.firstOrNull() ?: return emptyList()
     val current = forecast.current.copy(

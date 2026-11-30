@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import ru.sabadyr.weatherwear.domain.City
+import ru.sabadyr.weatherwear.domain.DaylightWindow
 import ru.sabadyr.weatherwear.domain.Forecast
 import ru.sabadyr.weatherwear.domain.WeatherPoint
 import ru.sabadyr.weatherwear.domain.hourlyWeatherIntervals
@@ -21,7 +22,7 @@ class WeatherRepository(private val dao: AppDao) {
             "weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m,is_day"
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}" +
             "&current=$variables&hourly=$variables,precipitation_probability,shortwave_radiation_instant" +
-            "&forecast_days=2&timezone=auto&timeformat=unixtime&wind_speed_unit=ms"
+            "&daily=sunrise,sunset&forecast_days=3&timezone=auto&timeformat=unixtime&wind_speed_unit=ms"
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 12000
         connection.readTimeout = 12000
@@ -83,6 +84,18 @@ class WeatherRepository(private val dao: AppDao) {
         val points = hourlyWeatherIntervals(instants)
         require(points.isNotEmpty())
         val timezone = ZoneId.of(json.getString("timezone")).id
-        return Forecast(now, points, fetchedAt, timezone)
+        val daily = json.optJSONObject("daily")
+        val sunrises = daily?.optJSONArray("sunrise")
+        val sunsets = daily?.optJSONArray("sunset")
+        val daylight = buildList {
+            if (sunrises != null && sunsets != null) {
+                for (index in 0 until minOf(sunrises.length(), sunsets.length())) {
+                    val rise = sunrises.optLong(index, 0)
+                    val set = sunsets.optLong(index, 0)
+                    if (rise > 0 && set > rise) add(DaylightWindow(rise, set))
+                }
+            }
+        }
+        return Forecast(now, points, fetchedAt, timezone, daylight)
     }
 }
