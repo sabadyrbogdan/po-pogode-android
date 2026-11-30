@@ -23,7 +23,7 @@ class WarmWeatherRulesTest {
         assertFalse(winterWords.any { it in clothing(result) })
         assertTrue(result.garments.any { it.category == "Внешний слой" })
         assertNull(result.calculation!!.requiredClo)
-        assertTrue(result.reasons.any { it.contains("теплее +10") })
+        assertTrue(result.calculation.sections.any { section -> section.formulas.any { it.startsWith("L =") } })
     }
 
     @Test fun `summer rain protects torso legs and shoes without winter insulation`() {
@@ -69,7 +69,16 @@ class WarmWeatherRulesTest {
         val result = advisor.recommend(listOf(weather(28.0).copy(isDay = true, solarRadiation = 600.0)), Outing())
         assertTrue(result.garments.any { it.category == "Голова" && "солнца" in it.description })
         assertNull(result.calculation!!.requiredClo)
-        assertEquals("Предварительный подбор", result.calculation.label)
+        assertTrue(result.explanation.any { reason -> reason.paragraphs.any { "Кепка или панама" in it } })
+    }
+
+    @Test fun `warm work explains the actual clothes and shows the rule based level`() {
+        val result = advisor.recommend(listOf(weather(26.0)), Outing(Activity.OUTDOOR_WORK, Intensity.HIGH))
+        assertTrue(result.garments.single { it.category == "Низ" }.itemIds.contains("work_pants"))
+        assertFalse(result.reasons.any { "шорты" in it.lowercase() })
+        val rules = result.calculation!!.sections.single { it.title == "Уровень утепления по правилам" }
+        assertTrue(rules.formulas.any { "L = clamp" in it })
+        assertTrue(rules.paragraphs.any { "0 из 3" in it })
     }
 
     @Test fun `scenario matrix covers every activity intensity wind and rain without incompatible summer clothes`() {

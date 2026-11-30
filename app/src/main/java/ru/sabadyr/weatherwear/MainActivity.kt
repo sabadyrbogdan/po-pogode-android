@@ -1,6 +1,7 @@
 package ru.sabadyr.weatherwear
 
 import android.animation.ValueAnimator
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,12 +23,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -32,10 +42,19 @@ import ru.sabadyr.weatherwear.domain.*
 import ru.sabadyr.weatherwear.ui.ForecastCard
 import ru.sabadyr.weatherwear.ui.IceIntro
 import ru.sabadyr.weatherwear.ui.WeatherTheme
+import ru.sabadyr.weatherwear.ui.WeatherBackdrop
+import ru.sabadyr.weatherwear.ui.WeatherStyle
+import ru.sabadyr.weatherwear.ui.garmentPhoto
+import ru.sabadyr.weatherwear.ui.OutingEditor
+import ru.sabadyr.weatherwear.ui.BreakTimerDialog
+import ru.sabadyr.weatherwear.ui.DetailCard
+import ru.sabadyr.weatherwear.ui.DetailToggle
+import ru.sabadyr.weatherwear.ui.HistoryRecordSheet
+import ru.sabadyr.weatherwear.ui.RecommendationDetails
+import ru.sabadyr.weatherwear.ui.durationText
+import ru.sabadyr.weatherwear.ui.startDelayText
+import ru.sabadyr.weatherwear.ui.weatherScene
 import ru.sabadyr.weatherwear.ui.formatTime
-
-private val StartOptions = listOf(0 to "Сейчас", 1 to "Через час", 3 to "Через 3 часа")
-private val DurationOptions = listOf(15 to "15 мин", 30 to "30 мин", 60 to "1 час", 120 to "2 часа", 240 to "4 часа")
 
 class MainActivity : ComponentActivity() {
     private companion object {
@@ -56,11 +75,9 @@ class MainActivity : ComponentActivity() {
         val transparentBars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = transparentBars, navigationBarStyle = transparentBars)
         setContent {
-            WeatherTheme {
-                Box(Modifier.fillMaxSize()) {
-                    WeatherApp()
-                    if (playIntro) IceIntro(splashDismissed, Modifier.matchParentSize())
-                }
+            Box(Modifier.fillMaxSize()) {
+                WeatherApp()
+                if (playIntro) IceIntro(splashDismissed, Modifier.matchParentSize())
             }
         }
     }
@@ -70,6 +87,41 @@ class MainActivity : ComponentActivity() {
 private fun WeatherApp(vm: WeatherViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val outingScroll = rememberScrollState()
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("appearance", Context.MODE_PRIVATE) }
+    var style by remember(preferences) {
+        val stored = preferences.getString("weather_style", null)
+        val fallback = if (preferences.getBoolean("weather_scene", false)) WeatherStyle.ATMOSPHERIC else WeatherStyle.MATTE
+        mutableStateOf(WeatherStyle.entries.firstOrNull { it.name == stored } ?: fallback)
+    }
+    val scene = if (style != WeatherStyle.MATTE) vm.forecast?.let {
+        weatherScene(it, vm.selectedWeather, vm.outing.startsAt(vm.now))
+    } else null
+    WeatherTheme(scene, style) {
+        Box(Modifier.fillMaxSize()) {
+            if (style != WeatherStyle.MATTE) {
+                WeatherBackdrop(scene, style, animate = tab == 0,
+                    scroll = { if (tab == 0) outingScroll.value else 0 },
+                    modifier = Modifier.matchParentSize())
+            }
+            AppTabs(vm, tab, { tab = it }, outingScroll, style) { selected ->
+                style = selected
+                preferences.edit().putString("weather_style", selected.name).apply()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppTabs(
+    vm: WeatherViewModel,
+    tab: Int,
+    selectTab: (Int) -> Unit,
+    outingScroll: ScrollState,
+    style: WeatherStyle,
+    onStyleChange: (WeatherStyle) -> Unit,
+) {
+    val hasScene = style != WeatherStyle.MATTE
     val historyScroll = rememberScrollState()
     val aboutScroll = rememberScrollState()
     val snackbar = remember { SnackbarHostState() }
@@ -77,15 +129,16 @@ private fun WeatherApp(vm: WeatherViewModel = viewModel()) {
         vm.notices.collect { snackbar.showSnackbar(it) }
     }
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = if (hasScene) Color.Transparent else MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (hasScene) .93f else 1f),
                 tonalElevation = 0.dp,
             ) {
-                listOf("Мой выход", "История", "О приложении").forEachIndexed { index, title ->
-                    NavigationBarItem(selected = tab == index, onClick = { tab = index },
+                listOf("Мой выход", "История", "Настройки").forEachIndexed { index, title ->
+                    NavigationBarItem(selected = tab == index, onClick = { selectTab(index) },
                         icon = { TabIcon(index) },
                         label = { Text(title) })
                 }
@@ -100,9 +153,9 @@ private fun WeatherApp(vm: WeatherViewModel = viewModel()) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when (tab) {
-                    0 -> OutingScreen(vm)
+                    0 -> OutingScreen(vm, style)
                     1 -> HistoryScreen(vm)
-                    else -> AboutScreen()
+                    else -> SettingsScreen(style, onStyleChange)
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -111,9 +164,10 @@ private fun WeatherApp(vm: WeatherViewModel = viewModel()) {
 }
 
 @Composable
-private fun OutingScreen(vm: WeatherViewModel) {
+private fun OutingScreen(vm: WeatherViewModel, style: WeatherStyle) {
     var cityDialog by rememberSaveable { mutableStateOf(false) }
     var outingEditor by rememberSaveable { mutableStateOf(false) }
+    var breakTimer by rememberSaveable { mutableStateOf(false) }
     val outing = vm.outing
     val forecast = vm.forecast
     val selected = vm.selectedWeather
@@ -138,9 +192,10 @@ private fun OutingScreen(vm: WeatherViewModel) {
         ForecastCard(
             forecast = forecast,
             points = selected,
-            startsAt = vm.now + outing.startsInHours * 3600L,
+            startsAt = outing.startsAt(vm.now),
             durationMinutes = outing.durationMinutes,
             saved = vm.usingSavedForecast,
+            hasScene = style != WeatherStyle.MATTE,
         )
     }
     if (vm.weatherRefreshFailed) {
@@ -154,7 +209,7 @@ private fun OutingScreen(vm: WeatherViewModel) {
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = if (style == WeatherStyle.ATMOSPHERIC) .90f else 1f),
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
@@ -166,8 +221,8 @@ private fun OutingScreen(vm: WeatherViewModel) {
             }
             Text(outing.activity.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             val summary = buildList {
-                add(optionLabel(StartOptions, outing.startsInHours))
-                add(optionLabel(DurationOptions, outing.durationMinutes))
+                add(startDelayText(outing.startsInMinutes))
+                add(durationText(outing.durationMinutes))
                 if (outing.activity.adjustable) add(outing.intensity.label)
                 if (outing.longStops) add("С остановками")
             }
@@ -177,102 +232,26 @@ private fun OutingScreen(vm: WeatherViewModel) {
 
     Text("Что надеть", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
     val result = vm.recommendation
+    (result?.breakAdvice ?: breakAdviceFor(outing, selected))?.let { StatusNote(it) }
+    OutlinedButton(onClick = { breakTimer = true }) { Text("Таймер перерыва") }
     if (result == null) {
         StatusNote(
             if (vm.loading) "Загружаем прогноз для подбора."
             else "Комплект появится, когда будет прогноз на всё время выхода.",
         )
     } else {
-        RecommendationPanel(result, vm.saving, vm::saveRecommendation)
+        RecommendationPanel(result, vm.saving, style != WeatherStyle.MATTE, vm::saveRecommendation)
     }
 
     if (cityDialog) CityDialog(vm) { vm.closeCitySearch(); cityDialog = false }
-    if (outingEditor) OutingEditor(vm) { outingEditor = false }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun OutingEditor(vm: WeatherViewModel, close: () -> Unit) {
-    val outing = vm.outing
-    ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.background,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Настроить выход", style = MaterialTheme.typography.headlineSmall)
-            Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("Начало", style = MaterialTheme.typography.titleSmall)
-                ChoiceRow(StartOptions, outing.startsInHours) {
-                    vm.updateOuting(outing.copy(startsInHours = it))
-                }
-                Text("Длительность", style = MaterialTheme.typography.titleSmall)
-                ChoiceRow(DurationOptions, outing.durationMinutes) {
-                    vm.updateOuting(outing.copy(durationMinutes = it))
-                }
-                Text("Активность", style = MaterialTheme.typography.titleSmall)
-                Activity.entries.chunked(2).forEach { pair ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.height(IntrinsicSize.Min),
-                    ) {
-                        pair.forEach { activity ->
-                            val chosen = activity == outing.activity
-                            OutlinedCard(
-                                onClick = { vm.updateOuting(outing.copy(activity = activity)) },
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                colors = CardDefaults.outlinedCardColors(
-                                    containerColor = if (chosen) MaterialTheme.colorScheme.secondaryContainer
-                                    else MaterialTheme.colorScheme.surface,
-                                ),
-                            ) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(activity.label, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium)
-                                    Text(activity.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-                if (outing.activity.adjustable) {
-                    Text("Интенсивность", style = MaterialTheme.typography.titleSmall)
-                    ChoiceRow(Intensity.entries.map { it.ordinal to it.label }, outing.intensity.ordinal) {
-                        vm.updateOuting(outing.copy(intensity = Intensity.entries[it]))
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Длительные остановки", fontWeight = FontWeight.Medium)
-                        Text("Учесть запасной слой", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(
-                        checked = outing.longStops,
-                        onCheckedChange = { vm.updateOuting(outing.copy(longStops = it)) },
-                        modifier = Modifier.semantics { contentDescription = "Длительные остановки" },
-                    )
-                }
-                TextButton(onClick = vm::resetOuting, enabled = outing != Outing()) {
-                    Text("Сбросить время и активность")
-                }
-            }
-            Button(onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Готово") }
-            Spacer(Modifier.height(4.dp))
-        }
+    if (breakTimer) BreakTimerDialog(outing.startsInMinutes) { breakTimer = false }
+    if (outingEditor) OutingEditor(outing, vm.now, forecast?.timezone ?: vm.city.timezone, vm::updateOuting) {
+        outingEditor = false
     }
 }
 
 @Composable
-private fun RecommendationPanel(result: Recommendation, saving: Boolean, save: () -> Unit) {
-    result.calculation?.let {
-        Text(it.label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-    }
+private fun RecommendationPanel(result: Recommendation, saving: Boolean, showPhotos: Boolean, save: () -> Unit) {
     if (result.garments.isNotEmpty()) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
@@ -283,9 +262,23 @@ private fun RecommendationPanel(result: Recommendation, saving: Boolean, save: (
             Column(Modifier.padding(horizontal = 16.dp)) {
                 result.garments.forEachIndexed { index, garment ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (showPhotos) 9.dp else 3.dp)) {
                         Text(garment.category, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        Text(garment.description, style = MaterialTheme.typography.bodyLarge)
+                        if (showPhotos && garment.itemIds.isNotEmpty()) {
+                            garment.itemIds.forEach { id ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ClothingLine(ClothingCatalog.item(id))
+                                    garment.alternatives[id].orEmpty().forEach { alternative ->
+                                        Text("или", style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary)
+                                        ClothingLine(ClothingCatalog.item(alternative))
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(garment.description, style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
                 }
             }
@@ -295,37 +288,37 @@ private fun RecommendationPanel(result: Recommendation, saving: Boolean, save: (
         Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Возьми с собой", style = MaterialTheme.typography.titleMedium)
-                result.takeAlong.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                if (showPhotos) {
+                    result.packing.forEach { suggestion ->
+                        Text(suggestion.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        suggestion.items.forEach { item -> ClothingLine(item) }
+                    }
+                } else {
+                    result.takeAlong.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
             }
         }
     }
 
-    var showReasons by rememberSaveable { mutableStateOf(false) }
-    if (result.canSave) {
-        OutlinedButton(onClick = { showReasons = !showReasons }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (showReasons) "Скрыть объяснение" else "Почему такой выбор")
-        }
-    }
-    if (showReasons || !result.canSave) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            result.reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
-            result.calculation?.takeIf { it.details.isNotEmpty() }?.let { calculation ->
-                var showCalculation by rememberSaveable { mutableStateOf(false) }
-                TextButton(onClick = { showCalculation = !showCalculation }) {
-                    Text(if (showCalculation) "Скрыть расчёт" else "Как посчитано")
-                }
-                if (showCalculation) calculation.details.forEach {
-                    Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
     if (result.canSave) {
         Button(onClick = save, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text(if (saving) "Сохраняем…" else "Сохранить комплект")
         }
     } else {
-        StatusNote("Этот вариант нельзя сохранить как готовый комплект.")
+        StatusNote("Этот комплект пока нельзя сохранить.")
+    }
+    RecommendationDetails(result.explanation, result.calculation?.sections.orEmpty())
+}
+
+@Composable
+private fun ClothingLine(item: ClothingItem) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        garmentPhoto(item.id)?.let { photo ->
+            Image(painterResource(photo), contentDescription = null,
+                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)))
+        }
+        Text(item.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
 
@@ -410,95 +403,96 @@ private fun TabIcon(index: Int) {
                 drawLine(color, center, Offset(d * 0.67f, d * 0.57f), stroke, StrokeCap.Round)
             }
             else -> {
-                drawCircle(color, radius = d * 0.36f, style = Stroke(stroke))
-                drawCircle(color, radius = stroke * 0.56f, center = Offset(d * 0.5f, d * 0.34f))
-                drawLine(color, Offset(d * 0.5f, d * 0.47f), Offset(d * 0.5f, d * 0.67f), stroke, StrokeCap.Round)
+                drawLine(color, Offset(d * .16f, d * .32f), Offset(d * .84f, d * .32f), stroke, StrokeCap.Round)
+                drawLine(color, Offset(d * .16f, d * .68f), Offset(d * .84f, d * .68f), stroke, StrokeCap.Round)
+                drawLine(color, Offset(d * .38f, d * .20f), Offset(d * .38f, d * .44f), stroke, StrokeCap.Round)
+                drawLine(color, Offset(d * .64f, d * .56f), Offset(d * .64f, d * .80f), stroke, StrokeCap.Round)
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ChoiceRow(options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (value, label) ->
-            FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(label) })
-        }
-    }
-}
-
-private fun optionLabel(options: List<Pair<Int, String>>, value: Int): String =
-    options.firstOrNull { it.first == value }?.second ?: value.toString()
-
 @Composable
 private fun HistoryScreen(vm: WeatherViewModel) {
     val entries by vm.history.collectAsState()
+    var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     ScreenTitle("История")
     if (entries.isEmpty()) StatusNote("Пока пусто. На вкладке «Мой выход» можно подобрать одежду и сохранить комплект.")
     entries.forEach { entry ->
         key(entry.id) {
-            var expanded by rememberSaveable { mutableStateOf(false) }
-            OutlinedCard(onClick = { expanded = !expanded }, shape = RoundedCornerShape(20.dp)) {
+            OutlinedCard(onClick = { selectedId = entry.id }, shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(entry.city, style = MaterialTheme.typography.titleMedium)
-                    Text("${entry.activity} · ${optionLabel(DurationOptions, entry.durationMinutes)}")
+                    Text("${entry.activity} · ${durationText(entry.durationMinutes)}")
                     Text(
                         "Выход ${formatTime(entry.startsAt, entry.timezone, "dd.MM HH:mm")} по времени города",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (expanded) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        entry.startsInHours?.let {
-                            Text("Начало · ${optionLabel(StartOptions, it)}", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        val intensity = Intensity.entries.firstOrNull { it.name == entry.intensity }
-                        intensity?.let {
-                            Text("Интенсивность · ${it.label}", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        entry.longStops?.let {
-                            Text(
-                                if (it) "Длительные остановки · Да" else "Длительные остановки · Нет",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        Text(
-                            "Прогноз загружен ${formatTime(entry.weatherFetchedAt, entry.timezone, "dd.MM.yyyy HH:mm")}",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (entry.longStops == null) {
-                            Text("Дополнительные параметры в этой записи не сохранены.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(entry.description, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Text(if (expanded) "Свернуть" else "Посмотреть комплект", color = MaterialTheme.colorScheme.primary,
+                    Text("Посмотреть комплект", color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
     }
+    entries.firstOrNull { it.id == selectedId }?.let { entry ->
+        HistoryRecordSheet(entry) { selectedId = null }
+    }
 }
 
 @Composable
-private fun AboutScreen() {
-    ScreenTitle("О приложении")
-    Text("«По погоде» подбирает одежду на время выхода и объясняет, какие слои и защиту стоит взять.", style = MaterialTheme.typography.bodyLarge)
-    Text("Версия 0.4.0", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-    Text("Прогноз, настройки, недавние города и сохранённые комплекты остаются на устройстве. История показывает последние 20 комплектов.")
-    Text("Для холодной погоды используются уравнения IREQ для сухой одежды в тени. Для тёплой действуют оценочные правила. Осадки влияют на выбор защиты. Теплоизоляция типовых комплектов оценочная, а комфорт зависит от человека и условий.")
-    val uriHandler = LocalUriHandler.current
-    Text("Источники", style = MaterialTheme.typography.titleMedium)
-    Column {
-        TextButton(onClick = { uriHandler.openUri("https://open-meteo.com/") }) {
-            Text("Прогноз Open‑Meteo")
-        }
-        TextButton(onClick = { uriHandler.openUri("https://open-meteo.com/en/docs/geocoding-api") }) {
-            Text("Поиск городов · Open‑Meteo / GeoNames")
-        }
-        TextButton(onClick = { uriHandler.openUri("https://doi.org/10.3390/ijerph22081188") }) {
-            Text("Уравнения расчёта IREQ")
+private fun SettingsScreen(style: WeatherStyle, onStyleChange: (WeatherStyle) -> Unit) {
+    ScreenTitle("Настройки")
+    DetailCard {
+        Text("Оформление", style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.selectableGroup()) {
+            WeatherStyle.entries.forEachIndexed { index, option ->
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .selectable(selected = style == option, role = Role.RadioButton, onClick = { onStyleChange(option) })
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RadioButton(selected = style == option, onClick = null)
+                    Column {
+                        Text(option.label, style = MaterialTheme.typography.titleSmall)
+                        Text(option.description, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
     }
-    Text("Сабадырь Богдан Павлович\nКТбо3-6 · ИКТИБ · Таганрог", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    DetailCard {
+        Text("Данные на устройстве", style = MaterialTheme.typography.titleMedium)
+        Text("Настройки, загруженный прогноз, недавние города и сохранённые комплекты хранятся локально.",
+            style = MaterialTheme.typography.bodyMedium)
+        Text("Во вкладке «История» доступны последние 20 сохранённых комплектов.",
+            style = MaterialTheme.typography.bodyMedium)
+    }
+    var aboutExpanded by rememberSaveable { mutableStateOf(false) }
+    DetailToggle("О приложении", aboutExpanded) { aboutExpanded = !aboutExpanded }
+    if (aboutExpanded) {
+        val uriHandler = LocalUriHandler.current
+        DetailCard {
+            Text("По погоде · 0.4.0", style = MaterialTheme.typography.titleMedium)
+            Text("Для холодной погоды используются уравнения IREQ для сухой одежды в тени. Для тёплой действуют правила выбора слоёв.",
+                style = MaterialTheme.typography.bodyMedium)
+            Text("Источники", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Column {
+                TextButton(onClick = { uriHandler.openUri("https://open-meteo.com/") }) {
+                    Text("Прогноз Open‑Meteo")
+                }
+                TextButton(onClick = { uriHandler.openUri("https://open-meteo.com/en/docs/geocoding-api") }) {
+                    Text("Поиск городов · Open‑Meteo / GeoNames")
+                }
+                TextButton(onClick = { uriHandler.openUri("https://doi.org/10.3390/ijerph22081188") }) {
+                    Text("Уравнения расчёта IREQ")
+                }
+            }
+            Text("Сабадырь Богдан Павлович\nКТбо3-6 · ИКТИБ · Таганрог",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

@@ -21,8 +21,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -31,6 +35,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
@@ -48,6 +53,7 @@ internal fun ForecastCard(
     startsAt: Long,
     durationMinutes: Int,
     saved: Boolean,
+    hasScene: Boolean = false,
 ) {
     val zone = forecast.timezone
     val intervalCovered = points.isNotEmpty()
@@ -61,6 +67,7 @@ internal fun ForecastCard(
     }
     val source = if (saved) "Сохранённый прогноз" else "Open‑Meteo"
     val colors = MaterialTheme.colorScheme
+    var detailsExpanded by rememberSaveable { mutableStateOf(false) }
     val glow by animateColorAsState(
         targetValue = when (appearance.light) {
             SkyLight.DAY -> Color(0x65CA8549)
@@ -83,18 +90,19 @@ internal fun ForecastCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(29.dp),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        color = if (hasScene) Color.Transparent else colors.surface,
+        contentColor = colors.onSurface,
+        border = if (hasScene) null else BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
-            Modifier.drawWithCache {
+            (if (hasScene) Modifier else Modifier.drawWithCache {
                 val light = Brush.radialGradient(
                     colors = listOf(glow, glow.copy(alpha = 0f)),
                     center = Offset(size.width * .78f, size.height * .33f),
                     radius = size.width * .56f,
                 )
                 onDrawBehind { drawRect(light) }
-            }.padding(horizontal = 19.dp, vertical = 16.dp),
+            }).padding(horizontal = if (hasScene) 8.dp else 19.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Text(context, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
@@ -106,12 +114,13 @@ internal fun ForecastCard(
                 Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         temperatureRange(shownPoints, WeatherPoint::temperature),
-                        style = MaterialTheme.typography.displayMedium,
+                        style = if (hasScene) MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Serif)
+                            else MaterialTheme.typography.displayMedium,
                     )
                     val condition = appearance.condition.label
                     Text(
                         if (intervalCovered) "На старте · $condition" else condition,
-                        color = conditionColor,
+                        color = if (hasScene) colors.primary else conditionColor,
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Text(
@@ -120,22 +129,29 @@ internal fun ForecastCard(
                         color = colors.onSurfaceVariant,
                     )
                 }
-                WeatherArtwork(appearance, Modifier.weight(1f).aspectRatio(1f))
+                if (!hasScene) WeatherArtwork(appearance, Modifier.weight(1f).aspectRatio(1f))
             }
-            HorizontalDivider(color = colors.outlineVariant)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                val wind = shownPoints.maxOf { it.wind }.roundToInt()
-                val gusts = shownPoints.maxOf { it.gusts }.roundToInt()
-                ForecastMetric("Ветер", if (intervalCovered) "до $wind м/с" else "$wind м/с")
-                ForecastMetric("Порывы", "до $gusts м/с")
-                if (intervalCovered) ForecastMetric("Осадки", "до ${points.maxOf { it.rainProbability }}%")
-                val minHumidity = shownPoints.minOf { it.humidity }
-                val maxHumidity = shownPoints.maxOf { it.humidity }
-                val humidity = if (minHumidity == maxHumidity) "$minHumidity%" else "$minHumidity–$maxHumidity%"
-                ForecastMetric("Влажность", humidity)
+            if (hasScene) {
+                TextButton(onClick = { detailsExpanded = !detailsExpanded }) {
+                    Text(if (detailsExpanded) "Скрыть подробности" else "Подробности прогноза")
+                }
+            }
+            if (!hasScene || detailsExpanded) {
+                HorizontalDivider(color = colors.outlineVariant)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    val wind = shownPoints.maxOf { it.wind }.roundToInt()
+                    val gusts = shownPoints.maxOf { it.gusts }.roundToInt()
+                    ForecastMetric("Ветер", if (intervalCovered) "до $wind м/с" else "$wind м/с")
+                    ForecastMetric("Порывы", "до $gusts м/с")
+                    if (intervalCovered) ForecastMetric("Осадки", "до ${points.maxOf { it.rainProbability }}%")
+                    val minHumidity = shownPoints.minOf { it.humidity }
+                    val maxHumidity = shownPoints.maxOf { it.humidity }
+                    val humidity = if (minHumidity == maxHumidity) "$minHumidity%" else "$minHumidity–$maxHumidity%"
+                    ForecastMetric("Влажность", humidity)
+                }
             }
             Text(
                 "$source · загружен ${formatTime(forecast.fetchedAt, zone, "dd.MM HH:mm")}",

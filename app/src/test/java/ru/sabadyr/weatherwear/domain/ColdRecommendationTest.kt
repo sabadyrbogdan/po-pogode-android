@@ -39,8 +39,33 @@ class ColdRecommendationTest {
         val b = advisor.recommend(listOf(dry.copy(rainProbability = 80)), Outing())
         assertEquals(a.calculation!!.requiredClo!!, b.calculation!!.requiredClo!!, 0.00001)
         assertTrue(b.garments.any { it.category == "Внешний слой" && it.description.contains("дождя") })
-        assertTrue(b.garments.any { it.category == "Низ" && it.description.contains("Дождевые брюки") })
+        val bottoms = b.garments.single { it.category == "Низ" }.itemIds
+        assertTrue(bottoms.any { it == "rain_pants" || it == "rain_winter_pants" })
+        assertTrue(bottoms.size <= 2)
         assertTrue(b.garments.any { it.category == "Обувь" && it.description.contains("намокания") })
+    }
+
+    @Test fun `snow around freezing never recommends three layers and colder snow alone does not trigger rainwear`() {
+        val snow = weather(temperature = 0.0, wind = 2.0)
+            .copy(apparent = -3.0, humidity = 93, gusts = 5.0, code = 73, precipitation = 0.4, rainProbability = 93)
+        val wet = advisor.recommend(listOf(snow), Outing())
+        val wetBottoms = wet.garments.single { it.category == "Низ" }.itemIds
+        assertTrue(wetBottoms.size <= 2)
+        assertTrue(wetBottoms.any { it == "rain_pants" || it == "rain_winter_pants" })
+        val dry = advisor.recommend(listOf(snow.copy(temperature = -7.0)), Outing())
+        assertTrue(dry.garments.flatMap { it.itemIds }.none { it.startsWith("rain_") })
+        assertTrue(dry.packing.flatMap { it.items }.none { it.id == "umbrella" })
+    }
+
+    @Test fun `cold stops pack one wearable extra layer and keep the moving outfit unchanged`() {
+        val wetCold = weather(-2.0).copy(code = 61, precipitation = 2.0, rainProbability = 95)
+        val outing = Outing(activity = Activity.BRISK_WALK)
+        val walking = advisor.recommend(listOf(wetCold), outing)
+        val stopping = advisor.recommend(listOf(wetCold), outing.copy(longStops = true))
+        assertEquals(walking.garments, stopping.garments)
+        val pack = stopping.packing.single { it.label == "Для остановок" }
+        assertEquals(listOf("spare_jacket"), pack.items.map { it.id })
+        assertTrue(stopping.calculation!!.stopRequiredClo!! >= stopping.calculation.requiredClo!!)
     }
 
     @Test fun `cloud percentage alone does not create a made up temperature correction`() {
@@ -55,20 +80,21 @@ class ColdRecommendationTest {
         val dark = advisor.recommend(listOf(weather().copy(isDay = false, solarRadiation = 0.0)), Outing())
         val sun = advisor.recommend(listOf(weather().copy(isDay = true, solarRadiation = 500.0)), Outing())
         assertEquals(dark.calculation!!.requiredClo, sun.calculation!!.requiredClo)
-        assertTrue(sun.reasons.any { it.contains("солнечное излучение") })
+        assertTrue(sun.explanation.any { it.title == "Если выйдешь на солнце" })
     }
 
     @Test fun `uncovered extreme need cannot be saved as a finished ensemble`() {
         val result = advisor.recommend(listOf(weather(-40.0, 8.0)), Outing(activity = Activity.REST))
         assertFalse(result.canSave)
-        assertTrue(result.reasons.any { it.contains("не покрывает") })
+        assertTrue(result.explanation.any { it.title == "Может не хватить тепла" })
     }
 
     @Test fun `outside cold model is explicit and has no fabricated numerical result`() {
         val result = advisor.recommend(listOf(weather(-60.0)), Outing())
         assertFalse(result.canSave)
         assertNull(result.calculation!!.requiredClo)
-        assertTrue(result.reasons.any { it.contains("выходят за область") })
+        assertTrue(result.explanation.any { it.title == "Подбор приблизительный" })
+        assertTrue(result.calculation.sections.any { section -> section.formulas.any { it.startsWith("k =") } })
     }
 
     @Test fun `invalid weather blocks clothes and saving`() {
@@ -77,19 +103,40 @@ class ColdRecommendationTest {
         assertFalse(result.canSave)
     }
 
-    @Test fun `warm weather keeps an explicitly preliminary recommendation`() {
+    @Test fun `running explanation names the selected layer and math uses the selected load`() {
+        val result = advisor.recommend(listOf(weather(-3.0, 4.0)), Outing(Activity.RUN, Intensity.HIGH))
+        val base = result.garments.single { it.category == "Базовый слой" }
+        assertTrue(result.explanation.any { it.paragraphs.any { paragraph -> base.description in paragraph } })
+        assertTrue(result.explanation.all { it.formulas.isEmpty() })
+        val calculation = result.calculation!!.sections
+        assertEquals(listOf("M = 400 Вт/м²"), calculation.first().formulas)
+        assertTrue(calculation.any { it.formulas.any { formula -> "− R − C = 0" in formula } })
+    }
+
+    @Test fun `a windy minus four point six can need more insulation at rest than during a run`() {
+        val windy = listOf(weather(-4.6, 7.0))
+        val resting = advisor.recommend(windy, Outing(Activity.REST))
+        val running = advisor.recommend(windy, Outing(Activity.RUN, Intensity.HIGH))
+        assertFalse(resting.canSave)
+        assertTrue(resting.explanation.any { it.title == "Может не хватить тепла" })
+        assertEquals(listOf("Парка защищает от ветра и помогает сохранить тепло."),
+            resting.explanation.single { it.title == "Защита от ветра" }.paragraphs)
+        assertTrue(running.canSave)
+        assertFalse(running.explanation.any { it.title == "Может не хватить тепла" })
+    }
+
+    @Test fun `warm weather uses layer rules rather than an insulation result in clo`() {
         val result = advisor.recommend(listOf(weather(24.0)), Outing())
         assertTrue(result.canSave)
         assertNull(result.calculation!!.requiredClo)
-        assertEquals("Предварительный подбор", result.calculation.label)
+        assertTrue(result.calculation.sections.any { it.title == "Уровень утепления по правилам" })
     }
 
     @Test fun `catalog has unique functional types and compatible complete candidates`() {
-        assertEquals(48, ClothingCatalog.items.size)
-        assertEquals(48, ClothingCatalog.items.map { it.id }.toSet().size)
+        assertEquals(ClothingCatalog.items.size, ClothingCatalog.items.map { it.id }.toSet().size)
         for (activity in Activity.entries) {
             val candidates = ClothingCatalog.candidates(Outing(activity = activity),
-                ProtectionNeeds(wind = true, rain = true, prolongedRain = true, sun = false), hot = false)
+                ProtectionNeeds(wind = true, rain = true, prolongedRain = true, sun = false), freezing = false)
             // Distinct thermal estimates must not silently describe the same functional outfit.
             assertEquals(candidates.size, candidates.map { it.items.map { piece -> piece.id } }.toSet().size)
             candidates.forEach { ensemble ->
@@ -97,8 +144,11 @@ class ColdRecommendationTest {
                 assertEquals(1, ensemble.items.count { it.category == "Базовый слой" })
                 assertEquals(1, ensemble.items.count { it.category == "Обувь" })
                 assertEquals(1, ensemble.items.count { it.category == "Носки" })
-                assertTrue(ensemble.items.any { it.id == "rain_shell" })
-                assertTrue(ensemble.items.any { it.id == "rain_pants" })
+                val outer = ensemble.items.single { it.category == "Внешний слой" }
+                assertTrue(outer.name.contains("от дождя"))
+                val bottoms = ensemble.items.filter { it.category == "Низ" }
+                assertTrue(bottoms.any { it.id in listOf("rain_pants", "rain_winter_pants", "training_rain_pants", "cycling_rain_pants") })
+                assertTrue(bottoms.size <= 2)
             }
         }
     }
