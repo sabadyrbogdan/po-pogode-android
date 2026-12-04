@@ -45,3 +45,15 @@ internal fun weatherScene(forecast: Forecast, points: List<WeatherPoint>, starts
     }
     return WeatherScene(weatherAppearance(point).condition, light)
 }
+
+internal fun observedWeatherScene(forecast: Forecast): WeatherScene {
+    val point = forecast.current
+    val scene = weatherScene(forecast, emptyList(), point.time)
+    val condition = when {
+        point.code in 0..3 && point.humidity >= 94 && (point.visibilityMeters ?: Double.POSITIVE_INFINITY) < 1000 ->
+            SkyCondition.FOG
+        scene.condition in listOf(SkyCondition.CLEAR, SkyCondition.WIND) && point.cloudCover >= 75 -> SkyCondition.CLOUDS
+        else -> scene.condition
+    }
+    return scene.copy(condition = condition)
+}

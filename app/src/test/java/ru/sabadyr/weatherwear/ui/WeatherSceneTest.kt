@@ -50,4 +50,38 @@ class WeatherSceneTest {
         assertNull(weatherScene(forecast, listOf(clear), onFriday("16:31")).image)
         assertEquals(R.drawable.planetarium_moon, weatherScene(forecast, listOf(clear), onFriday("18:00")).image)
     }
+
+    @Test fun `planetarium uses the observation and its light while the outing uses future weather`() {
+        val rainAtNight = snow.copy(code = 63, time = onFriday("20:00"), isDay = false)
+        val mixed = forecast.copy(hourly = listOf(rainAtNight), fetchedAt = onFriday("20:03"))
+        assertEquals(WeatherScene(SkyCondition.SNOW, SceneLight.TWILIGHT), observedWeatherScene(mixed))
+        assertEquals(WeatherScene(SkyCondition.RAIN, SceneLight.NIGHT),
+            weatherScene(mixed, mixed.hourly, rainAtNight.time))
+    }
+
+    @Test fun `dense clouds at night keep the moon out even with a clear weather code`() {
+        val cloudy = snow.copy(code = 0, time = onFriday("20:00"), isDay = false, cloudCover = 98)
+        val scene = observedWeatherScene(forecast.copy(current = cloudy))
+        assertEquals(WeatherScene(SkyCondition.CLOUDS, SceneLight.NIGHT), scene)
+        assertEquals(R.drawable.planetarium_cloud, scene.image)
+    }
+
+    @Test fun `low visibility and high humidity take precedence over a clear code for scenery`() {
+        val mist = snow.copy(code = 0, time = onFriday("20:00"), isDay = false,
+            humidity = 98, visibilityMeters = 430.0, cloudCover = 20)
+        assertEquals(SkyCondition.FOG, observedWeatherScene(forecast.copy(current = mist)).condition)
+        val rain = mist.copy(code = 63)
+        assertEquals(SkyCondition.RAIN, observedWeatherScene(forecast.copy(current = rain)).condition)
+        val clear = mist.copy(visibilityMeters = null)
+        assertEquals(R.drawable.planetarium_moon, observedWeatherScene(forecast.copy(current = clear)).image)
+    }
+
+    @Test fun `retired gallery preferences fall back to planetarium without changing legacy choices`() {
+        assertEquals(WeatherStyle.ATMOSPHERIC, restoreWeatherStyle("CURRENT", false))
+        assertEquals(WeatherStyle.ATMOSPHERIC, restoreWeatherStyle("FIELD_NOTES", false))
+        assertEquals(WeatherStyle.ILLUSTRATED, restoreWeatherStyle("ILLUSTRATED", true))
+        assertEquals(WeatherStyle.MATTE, restoreWeatherStyle("MATTE", true))
+        assertEquals(WeatherStyle.MATTE, restoreWeatherStyle(null, false))
+        assertEquals(WeatherStyle.ATMOSPHERIC, restoreWeatherStyle(null, true))
+    }
 }

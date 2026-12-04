@@ -1,7 +1,13 @@
 package ru.sabadyr.weatherwear.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -10,6 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -32,9 +40,16 @@ private fun DetailSection(title: String, sections: List<ExplanationSection>, emp
     if (sections.isEmpty() && emptyMessage == null) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     DetailToggle(title, expanded) { expanded = !expanded }
-    if (expanded) {
+    val detail: @Composable () -> Unit = {
         if (sections.isNotEmpty()) ExplanationCards(sections)
         else DetailCard { Text(requireNotNull(emptyMessage), style = MaterialTheme.typography.bodyMedium) }
+    }
+    if (LocalPlanetarium.current != null) {
+        AnimatedVisibility(expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            detail()
+        }
+    } else if (expanded) {
+        detail()
     }
 }
 
@@ -97,6 +112,19 @@ private fun ExplanationCards(sections: List<ExplanationSection>) {
 
 @Composable
 internal fun DetailCard(content: @Composable ColumnScope.() -> Unit) {
+    val palette = LocalPlanetarium.current
+    if (palette != null) {
+        Column(
+            Modifier.fillMaxWidth().background(
+                Brush.verticalGradient(listOf(palette.flare.copy(alpha = .115f), Color.Transparent)),
+            ),
+        ) {
+            HorizontalDivider(color = palette.rim)
+            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+            HorizontalDivider(color = palette.rim.copy(alpha = .7f))
+        }
+        return
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,

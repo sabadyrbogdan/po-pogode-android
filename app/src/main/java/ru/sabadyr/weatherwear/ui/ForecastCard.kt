@@ -240,7 +240,7 @@ private fun NeutralSkyArtwork(condition: SkyCondition) {
     }
 }
 
-private fun temperatureRange(points: List<WeatherPoint>, value: (WeatherPoint) -> Double): String {
+internal fun temperatureRange(points: List<WeatherPoint>, value: (WeatherPoint) -> Double): String {
     val min = points.minOf(value).roundToInt()
     val max = points.maxOf(value).roundToInt()
     return if (min == max) "$min°" else "$min…$max°"

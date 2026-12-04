@@ -80,6 +80,7 @@ data class WeatherPoint(
     val code: Int,
     val solarRadiation: Double? = null,
     val isDay: Boolean? = null,
+    val visibilityMeters: Double? = null,
 )
 
 data class Forecast(
