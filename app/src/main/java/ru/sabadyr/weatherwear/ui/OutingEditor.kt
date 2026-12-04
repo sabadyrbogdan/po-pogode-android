@@ -8,18 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +41,7 @@ private const val SliderStepMinutes = 5
 private val TrainingOptions = Activity.entries.filter { it.isTraining }.map { it to it.label }
 private val MainActivities = Activity.entries.filterNot { it.isTraining }.map { it to it.label } +
     (Activity.RUN to "Тренируюсь")
+private enum class OutingSection { TIME, ACTIVITY }
 private val DraftSaver = listSaver<Outing, Any>(
     save = { listOf(it.activity.name, it.intensity.name, it.startsInMinutes, it.durationMinutes, it.longStops) },
     restore = { Outing(Activity.valueOf(it[0] as String), Intensity.valueOf(it[1] as String),
@@ -55,70 +55,106 @@ internal fun OutingEditor(initial: Outing, now: Long, zone: String, onApply: (Ou
     var lastTraining by rememberSaveable {
         mutableStateOf(if (initial.activity.isTraining) initial.activity.name else Activity.RUN.name)
     }
-    ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.background,
-    ) {
+    val palette = LocalPlanetarium.current
+    var section by rememberSaveable { mutableStateOf(OutingSection.TIME) }
+    val reset = {
+        draft = Outing()
+        lastTraining = Activity.RUN.name
+    }
+    WeatherSheet(close, legacyColor = MaterialTheme.colorScheme.background) { dismiss ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Настроить выход", style = MaterialTheme.typography.headlineSmall)
+            Text("Настроить выход", style = if (palette == null) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
+            val start = draft.startsAt(now)
+            val end = start + draft.durationMinutes * 60L
+            if (palette != null) {
+                OutingTimeline(start, end, zone, palette)
+                WeatherChoices(listOf(OutingSection.TIME to "Время", OutingSection.ACTIVITY to "Активность"), section, 2) { section = it }
+            }
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val start = draft.startsAt(now)
-                val end = start + draft.durationMinutes * 60L
-                Text("Выход ${formatTime(start, zone, "dd.MM HH:mm")} · Возвращение ${formatTime(end, zone, "dd.MM HH:mm")}",
-                    style = MaterialTheme.typography.bodySmall)
-                TimeControl("Через сколько выйти", draft.startsInMinutes, Outing.startRange, StartOptions) {
-                    draft = draft.copy(startsInMinutes = it)
+                if (palette == null) {
+                    Text("Выход ${formatTime(start, zone, "dd.MM HH:mm")} · Возвращение ${formatTime(end, zone, "dd.MM HH:mm")}",
+                        style = MaterialTheme.typography.bodySmall)
                 }
-                TimeControl("Сколько буду на улице", draft.durationMinutes, Outing.durationRange, DurationOptions) {
-                    draft = draft.copy(durationMinutes = it)
-                }
-                Text("Активность", style = MaterialTheme.typography.titleSmall)
-                ChoiceRow(MainActivities, if (draft.activity.isTraining) Activity.RUN else draft.activity) {
-                    val activity = if (it == Activity.RUN) Activity.valueOf(lastTraining) else it
-                    val intensity = if (activity == Activity.OUTDOOR_WORK && draft.activity != activity) Intensity.MODERATE
-                        else draft.intensity
-                    draft = draft.copy(activity = activity, intensity = intensity)
-                }
-                if (draft.activity.isTraining) {
-                    Text("Вид тренировки", style = MaterialTheme.typography.titleSmall)
-                    ChoiceRow(TrainingOptions, draft.activity) {
-                        lastTraining = it.name
-                        draft = draft.copy(activity = it)
+                if (palette == null || section == OutingSection.TIME) {
+                    TimeControl("Через сколько выйти", draft.startsInMinutes, Outing.startRange, StartOptions) {
+                        draft = draft.copy(startsInMinutes = it)
+                    }
+                    TimeControl("Сколько буду на улице", draft.durationMinutes, Outing.durationRange, DurationOptions) {
+                        draft = draft.copy(durationMinutes = it)
                     }
                 }
-                if (draft.activity.adjustable) {
-                    Text("Интенсивность", style = MaterialTheme.typography.titleSmall)
-                    ChoiceRow(Intensity.entries.map { it to it.label }, draft.intensity) {
-                        draft = draft.copy(intensity = it)
+                if (palette == null || section == OutingSection.ACTIVITY) {
+                    if (palette == null) Text("Активность", style = MaterialTheme.typography.titleSmall)
+                    ChoiceRow(MainActivities, if (draft.activity.isTraining) Activity.RUN else draft.activity) {
+                        val activity = if (it == Activity.RUN) Activity.valueOf(lastTraining) else it
+                        val intensity = if (activity == Activity.OUTDOOR_WORK && draft.activity != activity) Intensity.MODERATE
+                            else draft.intensity
+                        draft = draft.copy(activity = activity, intensity = intensity)
                     }
-                    if (draft.activity == Activity.OUTDOOR_WORK) {
-                        Text(when (draft.intensity) {
-                            Intensity.LIGHT -> "В основном стою или выполняю лёгкие задачи."
-                            Intensity.MODERATE -> "Ровная работа с движением, например в огороде."
-                            Intensity.HIGH -> "Часто поднимаю и переношу тяжести."
-                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (draft.activity.isTraining) {
+                        Text("Вид тренировки", style = MaterialTheme.typography.titleSmall)
+                        ChoiceRow(TrainingOptions, draft.activity) {
+                            lastTraining = it.name
+                            draft = draft.copy(activity = it)
+                        }
+                    }
+                    if (draft.activity.adjustable) {
+                        Text("Интенсивность", style = MaterialTheme.typography.titleSmall)
+                        ChoiceRow(Intensity.entries.map { it to it.label }, draft.intensity) {
+                            draft = draft.copy(intensity = it)
+                        }
+                        if (draft.activity == Activity.OUTDOOR_WORK) {
+                            Text(when (draft.intensity) {
+                                Intensity.LIGHT -> "В основном стою или выполняю лёгкие задачи."
+                                Intensity.MODERATE -> "Ровная работа с движением, например в огороде."
+                                Intensity.HIGH -> "Часто поднимаю и переношу тяжести."
+                            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Длительные остановки", style = MaterialTheme.typography.titleSmall)
+                            Text("Учесть запасной слой", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = draft.longStops, onCheckedChange = { draft = draft.copy(longStops = it) },
+                            modifier = Modifier.semantics { contentDescription = "Длительные остановки" })
                     }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Длительные остановки", style = MaterialTheme.typography.titleSmall)
-                        Text("Учесть запасной слой", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = draft.longStops, onCheckedChange = { draft = draft.copy(longStops = it) },
-                        modifier = Modifier.semantics { contentDescription = "Длительные остановки" })
+                if (palette == null) {
+                    TextButton(onClick = reset, enabled = draft != Outing()) { Text("Сбросить время и активность") }
                 }
-                TextButton(onClick = {
-                    draft = Outing()
-                    lastTraining = Activity.RUN.name
-                }, enabled = draft != Outing()) { Text("Сбросить время и активность") }
             }
-            Button(onClick = { onApply(draft); close() }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                Text("Готово")
+            if (palette == null) {
+                Button(onClick = { onApply(draft); dismiss() }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                    Text("Готово")
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = reset, enabled = draft != Outing(), modifier = Modifier.weight(1f)) { Text("Сбросить") }
+                    Button(onClick = { onApply(draft); dismiss() }, modifier = Modifier.weight(1.7f),
+                        shape = RoundedCornerShape(15.dp)) { Text("Готово") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OutingTimeline(start: Long, end: Long, zone: String, palette: PlanetariumPalette) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = palette.accent.copy(alpha = .10f)) {
+        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Выход", style = MaterialTheme.typography.labelMedium, color = palette.muted)
+                Text(formatTime(start, zone, "dd.MM · HH:mm"), style = MaterialTheme.typography.titleSmall)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Возвращение", style = MaterialTheme.typography.labelMedium, color = palette.muted)
+                Text(formatTime(end, zone, "dd.MM · HH:mm"), style = MaterialTheme.typography.titleSmall)
             }
         }
     }
@@ -133,28 +169,33 @@ private fun TimeControl(
     onSelect: (Int) -> Unit,
 ) {
     var manual by rememberSaveable { mutableStateOf(false) }
-    Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = { manual = true }, modifier = Modifier.semantics { contentDescription = "$title. Ввести вручную" }) {
-                Text("Ввести · ${durationText(minutes)}")
+    val palette = LocalPlanetarium.current
+    val controls: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().padding(if (palette == null) 0.dp else 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { manual = true }, modifier = Modifier.semantics { contentDescription = "$title. Ввести вручную" }) {
+                    Text("Ввести · ${durationText(minutes)}")
+                }
             }
+            if (palette == null) ChoiceRow(shortcuts, minutes, onSelect) else WeatherChoices(shortcuts, minutes, 3, onSelect)
+            Slider(
+                value = minutes.toFloat(),
+                onValueChange = { value ->
+                    val steps = ((value - range.first) / SliderStepMinutes).roundToInt()
+                    onSelect((range.first + steps * SliderStepMinutes).coerceIn(range))
+                },
+                valueRange = range.first.toFloat()..range.last.toFloat(),
+                modifier = Modifier.semantics { contentDescription = title },
+            )
         }
-        ChoiceRow(shortcuts, minutes, onSelect)
-        Slider(
-            value = minutes.toFloat(),
-            onValueChange = { value ->
-                val steps = ((value - range.first) / SliderStepMinutes).roundToInt()
-                onSelect((range.first + steps * SliderStepMinutes).coerceIn(range))
-            },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            modifier = Modifier.semantics { contentDescription = title },
-        )
+    }
+    if (palette == null) controls() else Surface(shape = RoundedCornerShape(19.dp), color = palette.void.copy(alpha = .32f)) {
+        controls()
     }
     if (manual) {
         ManualTimeDialog(title, minutes, range, select = {
             onSelect(it)
-            manual = false
         }, dismiss = { manual = false })
     }
 }
@@ -165,7 +206,7 @@ private fun ManualTimeDialog(title: String, total: Int, range: IntRange, select:
     var minutes by rememberSaveable { mutableStateOf((total % 60).toString()) }
     val value = minutesFromFields(hours, minutes)
     val valid = value != null && value in range
-    AlertDialog(
+    WeatherPrompt(
         onDismissRequest = dismiss,
         title = { Text(title) },
         text = {
@@ -175,14 +216,20 @@ private fun ManualTimeDialog(title: String, total: Int, range: IntRange, select:
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(onClick = { value?.let(select) }, enabled = valid) { Text("Применить") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Отмена") } },
+        confirmButton = { exit ->
+            TextButton(onClick = { value?.let(select); exit() }, enabled = valid) { Text("Применить") }
+        },
+        dismissButton = { exit -> TextButton(onClick = exit) { Text("Отмена") } },
     )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    if (LocalPlanetarium.current != null) {
+        WeatherChoices(options, selected, 2, onSelect)
+        return
+    }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (value, label) ->
             FilterChip(selected = selected == value, onClick = { onSelect(value) }, label = { Text(label) })

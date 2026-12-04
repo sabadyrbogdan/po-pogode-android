@@ -17,10 +17,7 @@ import ru.sabadyr.weatherwear.domain.Intensity
 @Composable
 internal fun HistoryRecordSheet(entry: HistoryEntry, close: () -> Unit) {
     val snapshot = remember(entry.description) { HistorySnapshot.decode(entry.description) }
-    ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    WeatherSheet(close) { dismiss ->
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 18.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -32,7 +29,7 @@ internal fun HistoryRecordSheet(entry: HistoryEntry, close: () -> Unit) {
                         color = MaterialTheme.colorScheme.primary)
                     Text(entry.city, style = MaterialTheme.typography.headlineSmall)
                 }
-                TextButton(onClick = close) { Text("Закрыть") }
+                TextButton(onClick = dismiss) { Text("Закрыть") }
             }
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),

@@ -52,15 +52,18 @@ internal fun sceneAccent(scene: WeatherScene?): Color? = when (scene?.condition)
 
 @Composable
 internal fun WeatherTheme(scene: WeatherScene?, style: WeatherStyle, content: @Composable () -> Unit) {
+    if (style == WeatherStyle.ATMOSPHERIC) {
+        PlanetariumTheme(scene, content)
+        return
+    }
     val accent = sceneAccent(scene)
-    val deep = style == WeatherStyle.ATMOSPHERIC
     val scheme = if (accent == null) WeatherColors else WeatherColors.copy(
         primary = accent, onPrimary = Color(0xFF151C24),
         secondary = accent,
         secondaryContainer = lerp(Color(0xFF15202A), accent, .15f),
         onSecondaryContainer = accent,
         background = lerp(Color(0xFF0B101B), accent, .035f),
-        surface = lerp(Color(0xFF101820), accent, if (deep) .105f else .055f),
+        surface = lerp(Color(0xFF101820), accent, .055f),
         surfaceVariant = lerp(Color(0xFF15202A), accent, .10f),
         surfaceContainerLow = lerp(Color(0xFF101820), accent, .07f),
         surfaceContainer = lerp(Color(0xFF101820), accent, .11f),

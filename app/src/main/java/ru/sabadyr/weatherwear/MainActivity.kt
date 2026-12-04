@@ -15,6 +15,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +42,11 @@ import kotlinx.coroutines.flow.collect
 import ru.sabadyr.weatherwear.domain.*
 import ru.sabadyr.weatherwear.ui.ForecastCard
 import ru.sabadyr.weatherwear.ui.IceIntro
+import ru.sabadyr.weatherwear.ui.LocalPlanetarium
+import ru.sabadyr.weatherwear.ui.PlanetariumDock
+import ru.sabadyr.weatherwear.ui.PlanetariumScreen
+import ru.sabadyr.weatherwear.ui.PlanetariumSky
+import ru.sabadyr.weatherwear.ui.WeatherPrompt
 import ru.sabadyr.weatherwear.ui.WeatherTheme
 import ru.sabadyr.weatherwear.ui.WeatherBackdrop
 import ru.sabadyr.weatherwear.ui.WeatherStyle
@@ -53,7 +59,8 @@ import ru.sabadyr.weatherwear.ui.HistoryRecordSheet
 import ru.sabadyr.weatherwear.ui.RecommendationDetails
 import ru.sabadyr.weatherwear.ui.durationText
 import ru.sabadyr.weatherwear.ui.startDelayText
-import ru.sabadyr.weatherwear.ui.weatherScene
+import ru.sabadyr.weatherwear.ui.observedWeatherScene
+import ru.sabadyr.weatherwear.ui.restoreWeatherStyle
 import ru.sabadyr.weatherwear.ui.formatTime
 
 class MainActivity : ComponentActivity() {
@@ -75,38 +82,53 @@ class MainActivity : ComponentActivity() {
         val transparentBars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = transparentBars, navigationBarStyle = transparentBars)
         setContent {
-            Box(Modifier.fillMaxSize()) {
-                WeatherApp()
-                if (playIntro) IceIntro(splashDismissed, Modifier.matchParentSize())
-            }
+            WeatherApp(playIntro, splashDismissed)
         }
     }
 }
 
 @Composable
-private fun WeatherApp(vm: WeatherViewModel = viewModel()) {
+private fun WeatherApp(playIntro: Boolean, splashDismissed: State<Boolean>, vm: WeatherViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val outingScroll = rememberScrollState()
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("appearance", Context.MODE_PRIVATE) }
     var style by remember(preferences) {
         val stored = preferences.getString("weather_style", null)
-        val fallback = if (preferences.getBoolean("weather_scene", false)) WeatherStyle.ATMOSPHERIC else WeatherStyle.MATTE
-        mutableStateOf(WeatherStyle.entries.firstOrNull { it.name == stored } ?: fallback)
+        mutableStateOf(restoreWeatherStyle(stored, preferences.getBoolean("weather_scene", false)))
     }
-    val scene = if (style != WeatherStyle.MATTE) vm.forecast?.let {
-        weatherScene(it, vm.selectedWeather, vm.outing.startsAt(vm.now))
-    } else null
+    val scene = if (style == WeatherStyle.MATTE) null else vm.forecast?.let(::observedWeatherScene)
+    var playIce by remember { mutableStateOf(playIntro) }
+    var introCount by remember { mutableIntStateOf(0) }
+    val previewReady = remember { mutableStateOf(true) }
+    val planetariumScroll = rememberLazyListState()
     WeatherTheme(scene, style) {
         Box(Modifier.fillMaxSize()) {
-            if (style != WeatherStyle.MATTE) {
-                WeatherBackdrop(scene, style, animate = tab == 0,
-                    scroll = { if (tab == 0) outingScroll.value else 0 },
-                    modifier = Modifier.matchParentSize())
+            when (style) {
+                WeatherStyle.ATMOSPHERIC -> PlanetariumSky(scene, Modifier.matchParentSize(), moving = !playIce,
+                    subdued = tab != 0)
+                WeatherStyle.ILLUSTRATED -> WeatherBackdrop(scene, style, animate = tab == 0,
+                    scroll = { if (tab == 0) outingScroll.value else 0 }, modifier = Modifier.matchParentSize())
+                WeatherStyle.MATTE -> Unit
             }
-            AppTabs(vm, tab, { tab = it }, outingScroll, style) { selected ->
+            AppTabs(vm, tab, { tab = it }, outingScroll, style,
+                planetarium = { modifier -> PlanetariumScreen(vm, scene, planetariumScroll, modifier) },
+                replay = {
+                    planetariumScroll.requestScrollToItem(0)
+                    tab = 0
+                    introCount++
+                    playIce = true
+                },
+            ) { selected ->
                 style = selected
                 preferences.edit().putString("weather_style", selected.name).apply()
+            }
+            if (playIce) {
+                key(introCount) {
+                    IceIntro(if (introCount == 0) splashDismissed else previewReady, Modifier.matchParentSize()) {
+                        playIce = false
+                    }
+                }
             }
         }
     }
@@ -119,6 +141,8 @@ private fun AppTabs(
     selectTab: (Int) -> Unit,
     outingScroll: ScrollState,
     style: WeatherStyle,
+    planetarium: @Composable (Modifier) -> Unit,
+    replay: () -> Unit,
     onStyleChange: (WeatherStyle) -> Unit,
 ) {
     val hasScene = style != WeatherStyle.MATTE
@@ -133,31 +157,38 @@ private fun AppTabs(
         contentColor = MaterialTheme.colorScheme.onBackground,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (hasScene) .93f else 1f),
-                tonalElevation = 0.dp,
-            ) {
-                listOf("Мой выход", "История", "Настройки").forEachIndexed { index, title ->
-                    NavigationBarItem(selected = tab == index, onClick = { selectTab(index) },
-                        icon = { TabIcon(index) },
-                        label = { Text(title) })
+            if (style == WeatherStyle.ATMOSPHERIC) {
+                PlanetariumDock(tab, selectTab) { TabIcon(it) }
+            } else {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (hasScene) .93f else 1f),
+                    tonalElevation = 0.dp,
+                ) {
+                    listOf("Мой выход", "История", "Настройки").forEachIndexed { index, title ->
+                        NavigationBarItem(selected = tab == index, onClick = { selectTab(index) },
+                            icon = { TabIcon(index) }, label = { Text(title) })
+                    }
                 }
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            Column(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                    .verticalScroll(when (tab) { 0 -> outingScroll; 1 -> historyScroll; else -> aboutScroll })
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                when (tab) {
-                    0 -> OutingScreen(vm, style)
-                    1 -> HistoryScreen(vm)
-                    else -> SettingsScreen(style, onStyleChange)
+            if (style == WeatherStyle.ATMOSPHERIC && tab == 0) {
+                planetarium(Modifier.widthIn(max = 560.dp).fillMaxSize())
+            } else {
+                Column(
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                        .verticalScroll(when (tab) { 0 -> outingScroll; 1 -> historyScroll; else -> aboutScroll })
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    when (tab) {
+                        0 -> OutingScreen(vm, style)
+                        1 -> HistoryScreen(vm)
+                        else -> SettingsScreen(style, onStyleChange, replay)
+                    }
+                    Spacer(Modifier.height(12.dp))
                 }
-                Spacer(Modifier.height(12.dp))
             }
         }
     }
@@ -335,49 +366,101 @@ private fun StatusNote(message: String) {
 }
 
 @Composable
-private fun CityDialog(vm: WeatherViewModel, close: () -> Unit) {
+internal fun CityDialog(vm: WeatherViewModel, close: () -> Unit) {
     val recent by vm.recentCities.collectAsState()
-    AlertDialog(
+    val palette = LocalPlanetarium.current
+    val querying = vm.searchQuery.trim().length >= 3
+    WeatherPrompt(
         onDismissRequest = close,
         containerColor = MaterialTheme.colorScheme.background,
         title = { Text("Выбери город") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = vm.searchQuery, onValueChange = vm::searchCities,
-                    label = { Text("Название города") }, placeholder = { Text("Минимум 3 буквы") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
+        text = { dismiss ->
+            val choose: (City) -> Unit = { vm.selectCity(it); dismiss() }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (palette == null) {
+                    OutlinedTextField(value = vm.searchQuery, onValueChange = vm::searchCities,
+                        label = { Text("Название города") }, placeholder = { Text("Минимум 3 буквы") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                } else {
+                    TextField(value = vm.searchQuery, onValueChange = vm::searchCities,
+                        label = { Text("Название города") }, placeholder = { Text("Минимум 3 буквы") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                        colors = TextFieldDefaults.colors(focusedContainerColor = palette.void.copy(alpha = .52f),
+                            unfocusedContainerColor = palette.void.copy(alpha = .52f),
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                }
                 Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (recent.isNotEmpty()) {
-                        Text("Недавно выбранные", fontWeight = FontWeight.SemiBold)
-                        recent.forEach { CityRow(it) { vm.selectCity(it); close() } }
-                        HorizontalDivider()
-                    }
-                    if (vm.searchQuery.trim().length >= 3) {
-                        Text("Результаты поиска", fontWeight = FontWeight.SemiBold)
+                    verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    if (querying) {
+                        if (palette == null && recent.isNotEmpty()) {
+                            Text("Недавно выбранные", fontWeight = FontWeight.SemiBold)
+                            CityOptions(recent, vm.city.id, choose)
+                            HorizontalDivider()
+                        }
+                        Text("Результаты поиска", style = MaterialTheme.typography.titleSmall)
                         if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
                         vm.searchMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        vm.searchResults.forEach { CityRow(it) { vm.selectCity(it); close() } }
+                        vm.searchResults.forEach { CityRow(it, it.id == vm.city.id) { choose(it) } }
                     } else {
-                        Text("Готовые варианты", fontWeight = FontWeight.SemiBold)
-                        cities.filter { candidate -> recent.none { it.id == candidate.id } }
-                            .forEach { CityRow(it) { vm.selectCity(it); close() } }
+                        if (palette != null) CityRow(vm.city, current = true, select = { choose(vm.city) })
+                        val recentOptions = recent.filter { palette == null || it.id != vm.city.id }
+                        if (recentOptions.isNotEmpty()) {
+                            Text("Недавно выбранные", style = MaterialTheme.typography.titleSmall)
+                            CityOptions(recentOptions, vm.city.id, choose)
+                        }
+                        val presets = cities.filter { candidate ->
+                            (palette == null || candidate.id != vm.city.id) && recent.none { it.id == candidate.id }
+                        }
+                        if (presets.isNotEmpty()) {
+                            Text("Готовые варианты", style = MaterialTheme.typography.titleSmall)
+                            CityOptions(presets, vm.city.id, choose)
+                        }
                         Text("Найти другой город можно по названию. Для поиска нужен интернет.",
-                            style = MaterialTheme.typography.bodySmall)
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("Закрыть") } },
+        confirmButton = { dismiss -> TextButton(onClick = dismiss) { Text("Закрыть") } },
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CityRow(city: City, select: () -> Unit) {
-    TextButton(onClick = select, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(city.name)
-            if (city.locationDetail.isNotBlank()) Text(city.locationDetail, style = MaterialTheme.typography.bodySmall)
+private fun CityOptions(options: List<City>, current: String, onChoose: (City) -> Unit) {
+    if (LocalPlanetarium.current == null) {
+        options.forEach { CityRow(it, it.id == current) { onChoose(it) } }
+    } else {
+        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 2, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { city ->
+                CityRow(city, false, Modifier.weight(1f)) { onChoose(city) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CityRow(city: City, current: Boolean, modifier: Modifier = Modifier, select: () -> Unit) {
+    val palette = LocalPlanetarium.current
+    val label: @Composable RowScope.() -> Unit = {
+        Column(Modifier.weight(1f)) {
+            Text(city.name, style = MaterialTheme.typography.titleSmall)
+            if (city.locationDetail.isNotBlank()) Text(city.locationDetail, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (palette != null && current) {
+            Text("Выбран", color = palette.accent, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+    if (palette == null) {
+        TextButton(onClick = select, modifier = modifier.fillMaxWidth(), content = label)
+    } else {
+        Surface(onClick = select, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(17.dp),
+            color = if (current) palette.accent.copy(alpha = .16f) else palette.void.copy(alpha = .54f),
+            border = BorderStroke(1.dp, if (current) palette.accent.copy(alpha = .31f) else palette.rim.copy(alpha = .43f))) {
+            Row(Modifier.fillMaxWidth().heightIn(min = if (current) 54.dp else 62.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), content = label)
         }
     }
 }
@@ -440,7 +523,7 @@ private fun HistoryScreen(vm: WeatherViewModel) {
 }
 
 @Composable
-private fun SettingsScreen(style: WeatherStyle, onStyleChange: (WeatherStyle) -> Unit) {
+private fun SettingsScreen(style: WeatherStyle, onStyleChange: (WeatherStyle) -> Unit, replay: () -> Unit) {
     ScreenTitle("Настройки")
     DetailCard {
         Text("Оформление", style = MaterialTheme.typography.titleMedium)
@@ -463,6 +546,9 @@ private fun SettingsScreen(style: WeatherStyle, onStyleChange: (WeatherStyle) ->
                 }
             }
         }
+        if (style == WeatherStyle.ATMOSPHERIC && ValueAnimator.areAnimatorsEnabled()) {
+            TextButton(onClick = replay) { Text("Посмотреть заставку") }
+        }
     }
     DetailCard {
         Text("Данные на устройстве", style = MaterialTheme.typography.titleMedium)
@@ -476,7 +562,7 @@ private fun SettingsScreen(style: WeatherStyle, onStyleChange: (WeatherStyle) ->
     if (aboutExpanded) {
         val uriHandler = LocalUriHandler.current
         DetailCard {
-            Text("По погоде · 0.4.0", style = MaterialTheme.typography.titleMedium)
+            Text("По погоде · ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
             Text("Для холодной погоды используются уравнения IREQ для сухой одежды в тени. Для тёплой действуют правила выбора слоёв.",
                 style = MaterialTheme.typography.bodyMedium)
             Text("Источники", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)

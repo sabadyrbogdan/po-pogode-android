@@ -22,6 +22,7 @@ class WeatherRepository(private val dao: AppDao) {
             "weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m,is_day"
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}" +
             "&current=$variables&hourly=$variables,precipitation_probability,shortwave_radiation_instant" +
+            "&minutely_15=visibility&forecast_minutely_15=4&past_minutely_15=1" +
             "&daily=sunrise,sunset&forecast_days=3&timezone=auto&timeformat=unixtime&wind_speed_unit=ms"
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 12000
@@ -43,6 +44,14 @@ class WeatherRepository(private val dao: AppDao) {
         val json = JSONObject(payload)
         val current = json.getJSONObject("current")
         val hourly = json.getJSONObject("hourly")
+        val observedAt = current.getLong("time")
+        val quarterHours = json.optJSONObject("minutely_15")
+        val visibilityTimes = quarterHours?.optJSONArray("time")
+        val observationIndex = visibilityTimes?.let { times ->
+            (0 until times.length()).firstOrNull { times.optLong(it, -1) == observedAt }
+        }
+        val visibility = observationIndex?.let { quarterHours.optJSONArray("visibility")?.optDouble(it, Double.NaN) }
+            ?.takeIf { it.isFinite() && it >= 0 }
         fun currentNumber(key: String) = current.getDouble(key).also { require(it.isFinite()) }
         fun hourlyNumber(key: String, index: Int) = hourly.getJSONArray(key).getDouble(index).also { require(it.isFinite()) }
         // Optional fields keep weather cached by older versions readable; unknown is not zero.
@@ -50,7 +59,7 @@ class WeatherRepository(private val dao: AppDao) {
             ?.optDouble(index, Double.NaN)?.takeIf { it.isFinite() && it >= 0 }
         fun daylight(value: Int): Boolean? = when (value) { 0 -> false; 1 -> true; else -> null }
         val now = WeatherPoint(
-            time = current.getLong("time"),
+            time = observedAt,
             temperature = currentNumber("temperature_2m"),
             apparent = currentNumber("apparent_temperature"),
             humidity = currentNumber("relative_humidity_2m").toInt(),
@@ -61,6 +70,7 @@ class WeatherRepository(private val dao: AppDao) {
             cloudCover = currentNumber("cloud_cover").toInt(),
             code = currentNumber("weather_code").toInt(),
             isDay = daylight(current.optInt("is_day", -1)),
+            visibilityMeters = visibility,
         )
         // Temperature/wind describe the indicated instant; precipitation/probability describe
         // the PRECEDING hour. Shift those two values to our [time, time + 1 h) intervals.
