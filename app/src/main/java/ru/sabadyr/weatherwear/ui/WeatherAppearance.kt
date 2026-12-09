@@ -27,20 +27,19 @@ internal fun weatherAppearance(point: WeatherPoint): WeatherAppearance {
         null -> SkyLight.UNKNOWN
     }
 
-    // Порог выбирает рисунок. Числа скорости остаются в карточке, а не в этой эвристике.
-    val windy = point.wind >= 8 || point.gusts >= 12
-    val condition = when (point.code) {
-        in 0..2 -> when {
-            windy -> SkyCondition.WIND
-            point.code <= 1 -> SkyCondition.CLEAR
-            else -> SkyCondition.CLOUDS
-        }
-        3 -> SkyCondition.CLOUDS
-        45, 48 -> SkyCondition.FOG
-        in 51..67, in 80..82 -> SkyCondition.RAIN
-        in 71..77, 85, 86 -> SkyCondition.SNOW
-        in 95..99 -> SkyCondition.THUNDER
-        else -> SkyCondition.UNKNOWN
+    return WeatherAppearance(light, weatherCondition(point.code, point.wind >= 8 || point.gusts >= 12))
+}
+
+internal fun weatherCondition(code: Int, windy: Boolean = false): SkyCondition = when (code) {
+    in 0..2 -> when {
+        windy -> SkyCondition.WIND
+        code <= 1 -> SkyCondition.CLEAR
+        else -> SkyCondition.CLOUDS
     }
-    return WeatherAppearance(light, condition)
+    3 -> SkyCondition.CLOUDS
+    45, 48 -> SkyCondition.FOG
+    in 51..67, in 80..82 -> SkyCondition.RAIN
+    in 71..77, 85, 86 -> SkyCondition.SNOW
+    in 95..99 -> SkyCondition.THUNDER
+    else -> SkyCondition.UNKNOWN
 }

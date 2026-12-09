@@ -27,13 +27,17 @@ internal data class WeatherScene(val condition: SkyCondition, val light: SceneLi
 internal fun weatherScene(forecast: Forecast, points: List<WeatherPoint>, startsAt: Long): WeatherScene {
     val point = points.firstOrNull() ?: forecast.current
     val time = if (points.isEmpty()) point.time else startsAt
+    return WeatherScene(weatherAppearance(point).condition, sceneLight(forecast, point, time))
+}
+
+private fun sceneLight(forecast: Forecast, point: WeatherPoint, time: Long): SceneLight {
     val zone = ZoneId.of(forecast.timezone)
     val date = Instant.ofEpochSecond(time).atZone(zone).toLocalDate()
     val daylight = forecast.daylight.firstOrNull {
         Instant.ofEpochSecond(it.sunrise).atZone(zone).toLocalDate() == date
     }
     // A half-hour on either side is a visual transition, not a twilight forecast.
-    val light = when {
+    return when {
         daylight == null -> when (point.isDay) {
             true -> SceneLight.DAY
             false -> SceneLight.NIGHT
@@ -43,17 +47,17 @@ internal fun weatherScene(forecast: Forecast, points: List<WeatherPoint>, starts
         time in daylight.sunrise..daylight.sunset -> SceneLight.DAY
         else -> SceneLight.NIGHT
     }
-    return WeatherScene(weatherAppearance(point).condition, light)
 }
 
-internal fun observedWeatherScene(forecast: Forecast): WeatherScene {
+internal fun observedWeatherScene(forecast: Forecast, now: Long = forecast.current.time): WeatherScene {
     val point = forecast.current
-    val scene = weatherScene(forecast, emptyList(), point.time)
+    val observedCondition = weatherAppearance(point).condition
     val condition = when {
         point.code in 0..3 && point.humidity >= 94 && (point.visibilityMeters ?: Double.POSITIVE_INFINITY) < 1000 ->
             SkyCondition.FOG
-        scene.condition in listOf(SkyCondition.CLEAR, SkyCondition.WIND) && point.cloudCover >= 75 -> SkyCondition.CLOUDS
-        else -> scene.condition
+        (observedCondition == SkyCondition.CLEAR || observedCondition == SkyCondition.WIND) && point.cloudCover >= 75 ->
+            SkyCondition.CLOUDS
+        else -> observedCondition
     }
-    return scene.copy(condition = condition)
+    return WeatherScene(condition, sceneLight(forecast, point, now))
 }

@@ -38,6 +38,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     private val citySearch = CitySearchRepository()
     private val advisor = ClothingAdvisor()
     private var loadingJob: Job? = null
+    private var lastRefreshAttempt = 0L
     private var searchJob: Job? = null
     private var searchGeneration = 0L
     private val preferencesMutex = Mutex()
@@ -191,13 +192,19 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun refreshIfDue() {
+        val elapsed = Instant.now().epochSecond - lastRefreshAttempt
+        if (ready && !loading && (elapsed >= 15 * 60L || elapsed < 0)) refresh()
+    }
+
     fun refresh() {
         loadingJob?.cancel()
         val requestedCity = city
+        lastRefreshAttempt = Instant.now().epochSecond
+        loading = true
+        weatherRefreshFailed = false
         loadingJob = viewModelScope.launch {
-            loading = true
-            weatherRefreshFailed = false
-            now = Instant.now().epochSecond
+            now = lastRefreshAttempt
             try {
                 if (forecast == null) {
                     try {

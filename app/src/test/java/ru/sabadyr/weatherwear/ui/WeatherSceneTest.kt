@@ -59,6 +59,16 @@ class WeatherSceneTest {
             weatherScene(mixed, mixed.hourly, rainAtNight.time))
     }
 
+    @Test fun `current scene follows city daylight and new observations only`() {
+        val clear = snow.copy(code = 0, cloudCover = 10)
+        val futureRain = snow.copy(code = 63, time = onFriday("20:00"))
+        val mixed = forecast.copy(current = clear, hourly = listOf(futureRain))
+        assertEquals(WeatherScene(SkyCondition.CLEAR, SceneLight.DAY), observedWeatherScene(mixed, onFriday("15:00")))
+        assertEquals(WeatherScene(SkyCondition.CLEAR, SceneLight.NIGHT), observedWeatherScene(mixed, onFriday("20:00")))
+        assertEquals(WeatherScene(SkyCondition.RAIN, SceneLight.NIGHT),
+            observedWeatherScene(mixed.copy(current = futureRain), onFriday("20:00")))
+    }
+
     @Test fun `dense clouds at night keep the moon out even with a clear weather code`() {
         val cloudy = snow.copy(code = 0, time = onFriday("20:00"), isDay = false, cloudCover = 98)
         val scene = observedWeatherScene(forecast.copy(current = cloudy))

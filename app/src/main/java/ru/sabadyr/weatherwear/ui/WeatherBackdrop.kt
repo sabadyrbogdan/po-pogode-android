@@ -136,7 +136,7 @@ private fun PlanetariumStage(
     }
 }
 
-private fun atmosphereImage(scene: WeatherScene): Int = when (scene.condition) {
+internal fun atmosphereImage(scene: WeatherScene): Int = when (scene.condition) {
     SkyCondition.SNOW -> R.drawable.atmosphere_snow
     SkyCondition.RAIN -> R.drawable.atmosphere_rain
     SkyCondition.THUNDER -> R.drawable.atmosphere_storm
