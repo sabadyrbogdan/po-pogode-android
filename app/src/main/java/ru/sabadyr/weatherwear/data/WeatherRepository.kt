@@ -2,11 +2,14 @@ package ru.sabadyr.weatherwear.data
 
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import ru.sabadyr.weatherwear.domain.City
+import ru.sabadyr.weatherwear.domain.DailyWeather
 import ru.sabadyr.weatherwear.domain.DaylightWindow
 import ru.sabadyr.weatherwear.domain.Forecast
 import ru.sabadyr.weatherwear.domain.WeatherPoint
@@ -23,7 +26,8 @@ class WeatherRepository(private val dao: AppDao) {
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}" +
             "&current=$variables&hourly=$variables,precipitation_probability,shortwave_radiation_instant" +
             "&minutely_15=visibility&forecast_minutely_15=4&past_minutely_15=1" +
-            "&daily=sunrise,sunset&forecast_days=3&timezone=auto&timeformat=unixtime&wind_speed_unit=ms"
+            "&daily=sunrise,sunset,temperature_2m_min,temperature_2m_max,wind_speed_10m_max,weather_code" +
+            "&forecast_days=7&timezone=auto&timeformat=unixtime&wind_speed_unit=ms"
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 12000
         connection.readTimeout = 12000
@@ -93,7 +97,7 @@ class WeatherRepository(private val dao: AppDao) {
         }
         val points = hourlyWeatherIntervals(instants)
         require(points.isNotEmpty())
-        val timezone = ZoneId.of(json.getString("timezone")).id
+        val zone = ZoneId.of(json.getString("timezone"))
         val daily = json.optJSONObject("daily")
         val sunrises = daily?.optJSONArray("sunrise")
         val sunsets = daily?.optJSONArray("sunset")
@@ -106,6 +110,34 @@ class WeatherRepository(private val dao: AppDao) {
                 }
             }
         }
-        return Forecast(now, points, fetchedAt, timezone, daylight)
+        // The API groups daily values by the fixed offset of the request, even across a DST change.
+        val offsetSeconds = json.optInt("utc_offset_seconds", Int.MIN_VALUE)
+        val dailyOffset = if (offsetSeconds in -64_800..64_800) ZoneOffset.ofTotalSeconds(offsetSeconds)
+            else zone.rules.getOffset(Instant.ofEpochSecond(observedAt))
+        val days = daily?.let { decodeDays(it, dailyOffset) }.orEmpty()
+        return Forecast(now, points, fetchedAt, zone.id, daylight, days)
+    }
+
+    private fun decodeDays(daily: JSONObject, offset: ZoneOffset): List<DailyWeather> {
+        val times = daily.optJSONArray("time") ?: return emptyList()
+        val minimums = daily.optJSONArray("temperature_2m_min") ?: return emptyList()
+        val maximums = daily.optJSONArray("temperature_2m_max") ?: return emptyList()
+        val wind = daily.optJSONArray("wind_speed_10m_max")
+        val codes = daily.optJSONArray("weather_code")
+        return (0 until times.length()).mapNotNull { index ->
+            val midnight = times.optLong(index, 0)
+            val minimum = minimums.optDouble(index, Double.NaN)
+            val maximum = maximums.optDouble(index, Double.NaN)
+            if (midnight <= 0 || !minimum.isFinite() || !maximum.isFinite() || minimum > maximum) {
+                return@mapNotNull null
+            }
+            DailyWeather(
+                date = Instant.ofEpochSecond(midnight).atOffset(offset).toLocalDate(),
+                minimum = minimum,
+                maximum = maximum,
+                maxWind = wind?.optDouble(index, Double.NaN)?.takeIf { it.isFinite() && it >= 0 },
+                code = codes?.optInt(index, -1)?.takeIf { it >= 0 },
+            )
+        }
     }
 }

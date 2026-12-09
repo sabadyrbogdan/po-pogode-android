@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -205,9 +207,20 @@ private fun artworkId(scene: WeatherAppearance): Int? {
 }
 
 @Composable
-private fun NeutralSkyArtwork(condition: SkyCondition) {
+internal fun ForecastIcon(appearance: WeatherAppearance, modifier: Modifier) {
+    val labeled = modifier.semantics { contentDescription = appearance.condition.label }
+    val art = artworkId(appearance)
+    if (art != null) {
+        Image(painterResource(art), null, modifier = labeled)
+    } else {
+        NeutralSkyArtwork(appearance.condition, labeled)
+    }
+}
+
+@Composable
+private fun NeutralSkyArtwork(condition: SkyCondition, modifier: Modifier = Modifier.fillMaxSize()) {
     val tone = MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(modifier) {
         when (condition) {
             SkyCondition.FOG, SkyCondition.WIND -> {
                 listOf(.34f, .50f, .66f).forEach { height ->

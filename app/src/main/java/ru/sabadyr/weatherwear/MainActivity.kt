@@ -37,8 +37,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
 import ru.sabadyr.weatherwear.domain.*
 import ru.sabadyr.weatherwear.ui.ForecastCard
 import ru.sabadyr.weatherwear.ui.IceIntro
@@ -49,7 +53,9 @@ import ru.sabadyr.weatherwear.ui.PlanetariumSky
 import ru.sabadyr.weatherwear.ui.WeatherPrompt
 import ru.sabadyr.weatherwear.ui.WeatherTheme
 import ru.sabadyr.weatherwear.ui.WeatherBackdrop
+import ru.sabadyr.weatherwear.ui.WeatherForecastSheet
 import ru.sabadyr.weatherwear.ui.WeatherStyle
+import ru.sabadyr.weatherwear.ui.WeatherScene
 import ru.sabadyr.weatherwear.ui.garmentPhoto
 import ru.sabadyr.weatherwear.ui.OutingEditor
 import ru.sabadyr.weatherwear.ui.BreakTimerDialog
@@ -82,13 +88,18 @@ class MainActivity : ComponentActivity() {
         val transparentBars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = transparentBars, navigationBarStyle = transparentBars)
         setContent {
-            WeatherApp(playIntro, splashDismissed)
+            WeatherApp(playIntro, splashDismissed, lifecycle)
         }
     }
 }
 
 @Composable
-private fun WeatherApp(playIntro: Boolean, splashDismissed: State<Boolean>, vm: WeatherViewModel = viewModel()) {
+private fun WeatherApp(
+    playIntro: Boolean,
+    splashDismissed: State<Boolean>,
+    hostLifecycle: Lifecycle,
+    vm: WeatherViewModel = viewModel(),
+) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val outingScroll = rememberScrollState()
     val context = LocalContext.current
@@ -97,7 +108,18 @@ private fun WeatherApp(playIntro: Boolean, splashDismissed: State<Boolean>, vm: 
         val stored = preferences.getString("weather_style", null)
         mutableStateOf(restoreWeatherStyle(stored, preferences.getBoolean("weather_scene", false)))
     }
-    val scene = if (style == WeatherStyle.MATTE) null else vm.forecast?.let(::observedWeatherScene)
+    val observed = vm.forecast?.let { observedWeatherScene(it, vm.now) }
+    var previousScene by remember { mutableStateOf<WeatherScene?>(null) }
+    SideEffect { if (observed != null || !vm.loading) previousScene = observed }
+    val scene = if (style == WeatherStyle.MATTE) null else observed ?: previousScene.takeIf { vm.loading }
+    LaunchedEffect(vm, hostLifecycle) {
+        hostLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                vm.refreshIfDue()
+                delay(60_000)
+            }
+        }
+    }
     var playIce by remember { mutableStateOf(playIntro) }
     var introCount by remember { mutableIntStateOf(0) }
     val previewReady = remember { mutableStateOf(true) }
@@ -112,7 +134,7 @@ private fun WeatherApp(playIntro: Boolean, splashDismissed: State<Boolean>, vm: 
                 WeatherStyle.MATTE -> Unit
             }
             AppTabs(vm, tab, { tab = it }, outingScroll, style,
-                planetarium = { modifier -> PlanetariumScreen(vm, scene, planetariumScroll, modifier) },
+                planetarium = { modifier -> PlanetariumScreen(vm, observed, planetariumScroll, modifier) },
                 replay = {
                     planetariumScroll.requestScrollToItem(0)
                     tab = 0
@@ -197,6 +219,7 @@ private fun AppTabs(
 @Composable
 private fun OutingScreen(vm: WeatherViewModel, style: WeatherStyle) {
     var cityDialog by rememberSaveable { mutableStateOf(false) }
+    var forecastSheet by rememberSaveable { mutableStateOf(false) }
     var outingEditor by rememberSaveable { mutableStateOf(false) }
     var breakTimer by rememberSaveable { mutableStateOf(false) }
     val outing = vm.outing
@@ -228,6 +251,10 @@ private fun OutingScreen(vm: WeatherViewModel, style: WeatherStyle) {
             saved = vm.usingSavedForecast,
             hasScene = style != WeatherStyle.MATTE,
         )
+        TextButton(onClick = { forecastSheet = true }) { Text("Прогноз погоды") }
+        if (forecastSheet) {
+            WeatherForecastSheet(forecast, selected, vm.usingSavedForecast, vm.now) { forecastSheet = false }
+        }
     }
     if (vm.weatherRefreshFailed) {
         StatusNote(

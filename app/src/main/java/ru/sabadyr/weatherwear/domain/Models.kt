@@ -1,5 +1,6 @@
 package ru.sabadyr.weatherwear.domain
 
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
 
@@ -89,9 +90,18 @@ data class Forecast(
     val fetchedAt: Long,
     val timezone: String,
     val daylight: List<DaylightWindow> = emptyList(),
+    val daily: List<DailyWeather> = emptyList(),
 )
 
 data class DaylightWindow(val sunrise: Long, val sunset: Long)
+
+data class DailyWeather(
+    val date: LocalDate,
+    val minimum: Double,
+    val maximum: Double,
+    val maxWind: Double?,
+    val code: Int?,
+)
 
 data class Garment(
     val category: String,

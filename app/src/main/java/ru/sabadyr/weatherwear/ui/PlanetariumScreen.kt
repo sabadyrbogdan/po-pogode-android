@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -30,7 +29,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -122,7 +120,7 @@ internal fun PlanetariumScreen(vm: WeatherViewModel, scene: WeatherScene?, scrol
     val close = { panel = null }
     when (panel) {
         PlanetariumPanel.CITY -> CityDialog(vm) { vm.closeCitySearch(); close() }
-        PlanetariumPanel.FORECAST -> forecast?.let { PlanetariumForecastSheet(it, points, vm.usingSavedForecast, close) }
+        PlanetariumPanel.FORECAST -> forecast?.let { WeatherForecastSheet(it, points, vm.usingSavedForecast, vm.now, close) }
         PlanetariumPanel.OUTING -> OutingEditor(outing, vm.now, forecast?.timezone ?: vm.city.timezone, vm::updateOuting, close)
         PlanetariumPanel.TIMER -> BreakTimerDialog(outing.startsInMinutes, close)
         null -> Unit
@@ -132,20 +130,7 @@ internal fun PlanetariumScreen(vm: WeatherViewModel, scene: WeatherScene?, scrol
 @Composable
 private fun AtmosphericReading(forecast: Forecast?, scene: WeatherScene?) {
     val palette = checkNotNull(LocalPlanetarium.current)
-    var drag by remember { mutableFloatStateOf(0f) }
-    val easedDrag by animateFloatAsState(drag, spring(dampingRatio = .88f, stiffness = 265f), label = "Параллакс")
-    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 260.dp).padding(bottom = 14.dp)) {
-        val wide = maxWidth >= 350.dp
-        val artwork = Modifier.align(Alignment.TopEnd).fillMaxWidth(if (wide) .84f else .93f).aspectRatio(1.05f)
-            .padding(start = 8.dp)
-            .graphicsLayer { alpha = if (scene?.condition == SkyCondition.FOG) .47f else 1f }
-            .pointerInput(scene) {
-                detectHorizontalDragGestures(onDragEnd = { drag = 0f }, onDragCancel = { drag = 0f }) { change, amount ->
-                    change.consume()
-                    drag = (drag + amount * .0043f).coerceIn(-1f, 1f)
-                }
-            }
-        WeatherHeroArt(scene, artwork) { easedDrag }
+    Box(Modifier.fillMaxWidth().heightIn(min = 260.dp).padding(bottom = 14.dp)) {
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .padding(start = 4.dp, end = 12.dp, top = 28.dp, bottom = 12.dp),
@@ -356,8 +341,15 @@ private fun GarmentStation(id: String, thumbnailSize: Dp = 92.dp) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlanetariumForecastSheet(forecast: Forecast, points: List<WeatherPoint>, saved: Boolean, close: () -> Unit) {
-    val palette = checkNotNull(LocalPlanetarium.current)
+internal fun WeatherForecastSheet(
+    forecast: Forecast,
+    points: List<WeatherPoint>,
+    saved: Boolean,
+    now: Long,
+    close: () -> Unit,
+) {
+    val palette = LocalPlanetarium.current
+    val colors = MaterialTheme.colorScheme
     val visible = points.ifEmpty { listOf(forecast.current) }
     val wind = visible.maxOf { it.wind }.roundToInt()
     val gusts = visible.maxOf { it.gusts }.roundToInt()
@@ -372,13 +364,19 @@ private fun PlanetariumForecastSheet(forecast: Forecast, points: List<WeatherPoi
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Подробности прогноза", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                Text("Прогноз погоды", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
                 InstrumentButton(dismiss) { Text("Закрыть") }
             }
-            Text(temperatureRange(visible, WeatherPoint::temperature), color = palette.ink, fontFamily = DomeSerif,
-                fontSize = 56.sp, lineHeight = 58.sp)
+            ForecastTrends(forecast, now)
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+            Text(if (points.isEmpty()) "Сейчас" else "На выход", style = MaterialTheme.typography.titleMedium)
+            Text(
+                temperatureRange(visible, WeatherPoint::temperature),
+                color = palette?.ink ?: colors.onSurface, fontFamily = if (palette != null) DomeSerif else null,
+                fontSize = 40.sp, lineHeight = 44.sp,
+            )
             val condition = weatherAppearance(visible.first()).condition.label
-            Text(if (points.isEmpty()) condition else "На старте · $condition", color = palette.accent)
+            Text(if (points.isEmpty()) condition else "На старте · $condition", color = colors.primary)
             val facts = buildList {
                 add("Ощущается" to temperatureRange(visible, WeatherPoint::apparent))
                 add("Ветер" to if (points.isEmpty()) "$wind м/с" else "до $wind м/с")
@@ -389,16 +387,18 @@ private fun PlanetariumForecastSheet(forecast: Forecast, points: List<WeatherPoi
             FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 2, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 facts.forEach { (label, value) ->
-                    Surface(Modifier.weight(1f), shape = RoundedCornerShape(15.dp), color = palette.void.copy(alpha = .46f)) {
+                    Surface(Modifier.weight(1f), shape = RoundedCornerShape(15.dp),
+                        color = palette?.void?.copy(alpha = .46f) ?: colors.surfaceContainerHigh) {
                         Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(label, color = palette.muted, style = MaterialTheme.typography.labelMedium)
-                            Text(value, color = palette.ink, style = MaterialTheme.typography.titleMedium)
+                            Text(label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                            Text(value, color = palette?.ink ?: colors.onSurface, style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }
             }
-            Text("$source · $at", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+            Text("$source · $at", Modifier.padding(bottom = 14.dp), color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
         }
     }
 }
