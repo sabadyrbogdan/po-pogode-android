@@ -7,3 +7,9 @@ local.properties
 tmp/
 *.iml
 captures/
+
+# Локальные сборки, учебные отчёты и рабочие материалы
+/output/
+/docs/creative-project/
+/docs/DEADLINES.md
+/docs/practice/*.md

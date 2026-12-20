@@ -13,4 +13,4 @@ private val retiredStyles = setOf(
 
 internal fun restoreWeatherStyle(stored: String?, legacyAtmosphere: Boolean): WeatherStyle =
     WeatherStyle.entries.firstOrNull { it.name == stored }
-        ?: if (stored in retiredStyles || legacyAtmosphere) WeatherStyle.ATMOSPHERIC else WeatherStyle.MATTE
+        ?: if (stored == null || stored in retiredStyles || legacyAtmosphere) WeatherStyle.ATMOSPHERIC else WeatherStyle.MATTE
