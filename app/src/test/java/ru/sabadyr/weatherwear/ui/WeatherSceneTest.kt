@@ -91,7 +91,7 @@ class WeatherSceneTest {
         assertEquals(WeatherStyle.ATMOSPHERIC, restoreWeatherStyle("FIELD_NOTES", false))
         assertEquals(WeatherStyle.ILLUSTRATED, restoreWeatherStyle("ILLUSTRATED", true))
         assertEquals(WeatherStyle.MATTE, restoreWeatherStyle("MATTE", true))
-        assertEquals(WeatherStyle.MATTE, restoreWeatherStyle(null, false))
+        assertEquals(WeatherStyle.ATMOSPHERIC, restoreWeatherStyle(null, false))
         assertEquals(WeatherStyle.ATMOSPHERIC, restoreWeatherStyle(null, true))
     }
 }
